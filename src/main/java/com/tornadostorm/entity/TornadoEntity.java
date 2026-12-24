@@ -1,5 +1,6 @@
 package com.tornadostorm.entity;
 
+import com.tornadostorm.TornadoStormMod;
 import com.tornadostorm.config.TornadoPerformance;
 import com.tornadostorm.registry.ModEntities;
 import com.tornadostorm.tornado.TornadoScale;
@@ -27,12 +28,14 @@ import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.world.ForgeChunkManager;
 import net.minecraftforge.network.NetworkHooks;
 
 import java.util.HashSet;
@@ -41,7 +44,8 @@ import java.util.Set;
 
 /**
  * Main Tornado Entity supporting Enhanced Fujita scales EF0 through EF5.
- * Designed for dramatic visuals, real swirling physics, and stable FPS on mobile devices (Helio G99).
+ * Acts as a live 3x3 Forge chunkloader while active so it continues moving and remains
+ * visible from hundreds of blocks away.
  */
 public class TornadoEntity extends Entity {
 
@@ -67,6 +71,7 @@ public class TornadoEntity extends Entity {
             BossEvent.BossBarOverlay.PROGRESS
     );
 
+    private ChunkPos forcedCenterChunk = null;
     private float moveAngle;
     private float angleDrift;
     private int dissipateCounter = 0;
@@ -234,9 +239,59 @@ public class TornadoEntity extends Entity {
             maybeStrikeLightning(serverLevel);
         }
 
-        // 5. Update weather alert bar for nearby players (every 10 ticks)
-        if (this.tickCount % 10 == 0 && this.level() instanceof ServerLevel serverLevel) {
-            updateAlertBar(serverLevel, age);
+        // 5. Update weather alert bar & chunkloader tickets (every 10 ticks)
+        if (this.level() instanceof ServerLevel serverLevel) {
+            if (this.tickCount == 1 || this.tickCount % 10 == 0) {
+                updateChunkLoading(serverLevel);
+                updateAlertBar(serverLevel, age);
+            }
+        }
+    }
+
+    private void updateChunkLoading(ServerLevel serverLevel) {
+        if (!TornadoPerformance.isChunkLoaderEnabled()) {
+            releaseForcedChunks(serverLevel);
+            return;
+        }
+        ChunkPos current = this.chunkPosition();
+        if (current.equals(this.forcedCenterChunk)) {
+            return;
+        }
+
+        // Release old 3x3 chunks not in new 3x3, and force new 3x3 chunks
+        ChunkPos oldCenter = this.forcedCenterChunk;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int cx = current.x + dx;
+                int cz = current.z + dz;
+                if (oldCenter == null || Math.abs(cx - oldCenter.x) > 1 || Math.abs(cz - oldCenter.z) > 1) {
+                    ForgeChunkManager.forceChunk(serverLevel, TornadoStormMod.MOD_ID, this, cx, cz, true, true);
+                }
+            }
+        }
+        if (oldCenter != null) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    int ox = oldCenter.x + dx;
+                    int oz = oldCenter.z + dz;
+                    if (Math.abs(ox - current.x) > 1 || Math.abs(oz - current.z) > 1) {
+                        ForgeChunkManager.forceChunk(serverLevel, TornadoStormMod.MOD_ID, this, ox, oz, false, true);
+                    }
+                }
+            }
+        }
+        this.forcedCenterChunk = current;
+    }
+
+    public void releaseForcedChunks(ServerLevel serverLevel) {
+        if (this.forcedCenterChunk != null) {
+            ChunkPos old = this.forcedCenterChunk;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    ForgeChunkManager.forceChunk(serverLevel, TornadoStormMod.MOD_ID, this, old.x + dx, old.z + dz, false, true);
+                }
+            }
+            this.forcedCenterChunk = null;
         }
     }
 
@@ -257,9 +312,9 @@ public class TornadoEntity extends Entity {
         });
         float remaining = 1.0F - Mth.clamp((float) age / (float) Math.max(1, getMaxLifetime()), 0.0F, 1.0F);
         this.alertBar.setProgress(isDissipating() ? Math.max(0.0F, 1.0F - this.dissipateCounter / 30.0F) : remaining);
-        this.alertBar.setDarkenScreen(scale.level >= 4);
+        this.alertBar.setDarkenScreen(scale.level >= 3);
 
-        double alertRange = 75.0 + scale.level * 28.0;
+        double alertRange = 95.0 + scale.level * 36.0;
         double alertRangeSq = alertRange * alertRange;
 
         Set<ServerPlayer> inRange = new HashSet<>();
@@ -281,6 +336,9 @@ public class TornadoEntity extends Entity {
     @Override
     public void remove(RemovalReason reason) {
         this.alertBar.removeAllPlayers();
+        if (this.level() instanceof ServerLevel serverLevel) {
+            releaseForcedChunks(serverLevel);
+        }
         super.remove(reason);
     }
 

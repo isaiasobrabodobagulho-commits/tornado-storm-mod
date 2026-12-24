@@ -20,7 +20,7 @@ public final class ModEntities {
                     () -> EntityType.Builder.<TornadoEntity>of(TornadoEntity::new, MobCategory.MISC)
                             .sized(3.0F, 12.0F)
                             .fireImmune()
-                            .clientTrackingRange(16)
+                            .clientTrackingRange(32)
                             .updateInterval(2)
                             .build(TornadoStormMod.MOD_ID + ":tornado"));
 

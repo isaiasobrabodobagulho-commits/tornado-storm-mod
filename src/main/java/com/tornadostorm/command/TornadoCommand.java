@@ -122,6 +122,22 @@ public final class TornadoCommand {
                                         BoolArgumentType.getBool(ctx, "ativo")
                                 ))))
 
+                // /tornado clouds <true|false>
+                .then(Commands.literal("clouds")
+                        .then(Commands.argument("ativo", BoolArgumentType.bool())
+                                .executes(ctx -> setClouds(
+                                        ctx.getSource(),
+                                        BoolArgumentType.getBool(ctx, "ativo")
+                                ))))
+
+                // /tornado chunkloader <true|false>
+                .then(Commands.literal("chunkloader")
+                        .then(Commands.argument("ativo", BoolArgumentType.bool())
+                                .executes(ctx -> setChunkLoader(
+                                        ctx.getSource(),
+                                        BoolArgumentType.getBool(ctx, "ativo")
+                                ))))
+
                 // /tornado info
                 .then(Commands.literal("info")
                         .executes(ctx -> showInfo(ctx.getSource())))
@@ -243,15 +259,41 @@ public final class TornadoCommand {
 
     private static int setEffects(CommandSourceStack source, boolean enabled) {
         TornadoPerformance.setEffectsEnabled(enabled);
-        source.sendSuccess(() -> Component.literal("Efeitos atmosféricos (neblina + tremor de câmera): ")
+        source.sendSuccess(() -> Component.literal("Efeitos atmosféricos (céu escuro + neblina + tremor): ")
                 .withStyle(ChatFormatting.WHITE)
                 .append(Component.literal(enabled ? "ATIVADOS" : "DESATIVADOS")
                         .withStyle(enabled ? ChatFormatting.AQUA : ChatFormatting.YELLOW, ChatFormatting.BOLD)), true);
         return 1;
     }
 
+    private static int setClouds(CommandSourceStack source, boolean enabled) {
+        TornadoPerformance.setCustomCloudsEnabled(enabled);
+        source.sendSuccess(() -> Component.literal("Sistema de nuvens fofas do céu: ")
+                .withStyle(ChatFormatting.WHITE)
+                .append(Component.literal(enabled ? "ATIVADO" : "DESATIVADO")
+                        .withStyle(enabled ? ChatFormatting.AQUA : ChatFormatting.YELLOW, ChatFormatting.BOLD)), true);
+        return 1;
+    }
+
+    private static int setChunkLoader(CommandSourceStack source, boolean enabled) {
+        TornadoPerformance.setChunkLoaderEnabled(enabled);
+        if (!enabled) {
+            ServerLevel level = source.getLevel();
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof TornadoEntity tornado) {
+                    tornado.releaseForcedChunks(level);
+                }
+            }
+        }
+        source.sendSuccess(() -> Component.literal("Chunkloader dos tornados (3x3 chunks): ")
+                .withStyle(ChatFormatting.WHITE)
+                .append(Component.literal(enabled ? "ATIVADO" : "DESATIVADO")
+                        .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.YELLOW, ChatFormatting.BOLD)), true);
+        return 1;
+    }
+
     private static int showInfo(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("=== Tornado Storm v2.0 — Escala EF0 a EF5 ===")
+        source.sendSuccess(() -> Component.literal("=== Tornado Storm v3.0 — Supercell & Chunkloader ===")
                 .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), false);
         for (TornadoScale s : TornadoScale.values()) {
             source.sendSuccess(() -> Component.literal(s.code + " ")
@@ -259,7 +301,7 @@ public final class TornadoCommand {
                     .append(Component.literal("[" + s.label + "] • " + s.windSpeed + " • Raio: " + Math.round(s.pullRadius) + "m")
                             .withStyle(ChatFormatting.GRAY)), false);
         }
-        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | /tornado clear | /tornado griefing <true|false> | /tornado perf <low|medium|high> | /tornado effects <true|false>")
+        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | clear | griefing | perf | effects | clouds | chunkloader")
                 .withStyle(ChatFormatting.YELLOW), false);
         return 1;
     }

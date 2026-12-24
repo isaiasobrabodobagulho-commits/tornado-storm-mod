@@ -57,16 +57,16 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Visual Cinematográfico (Forge 1.20.1)" \
-              --notes "Atualização visual completa (EF0 a EF5) para Minecraft Forge 1.20.1, otimizada para MJ Launcher / Helio G99!
+              --title "Tornado Storm ${TAG} — Supercell Sky & Chunkloader (Forge 1.20.1)" \
+              --notes "Atualização gigante para Minecraft Forge 1.20.1 (otimizada para MJ Launcher / Helio G99)!
 
           ### Novidades da ${TAG}
-          - Supercélula / nuvem-parede 3D volumétrica (cúpula esculpida)
-          - Sombreamento 3D direcional no funil + 3 camadas translúcidas + faixas de condensação
-          - Multi-vórtices reais orbitando em EF3, EF4 e EF5
-          - Faixas de vento (inflow) no chão + anel de detritos 3D em 2 camadas
-          - Neblina dinâmica de tempestade, flash de raio no céu, tremor de câmera e barra de Alerta Meteorológico
+          - **Tornados Chunkloader (3x3 chunks reais)** com \`ForgeChunkManager\` — o tornado continua vivo andando pelo mapa mesmo longe de você!
+          - **Visível de até 580 blocos de distância** (tanto a supercélula de nuvens quanto o funil lá no horizonte!)
+          - **Novo sistema de nuvens fofas volumétricas** no céu + supercélula de dezenas de nuvens fofas no topo (adeus cogumelo poligonal!)
+          - **Escala de perigo realista (EF0 → EF5)**: quanto mais forte, mais rápido gira, mais escuro fica e mais nuvens cobrem o céu!
+          - **Céu inteiro escuro de tempestade** + **vento forte com partículas voando** ao seu redor!
 
           ### Comandos
-          \`/tornado EF0\` .. \`/tornado EF5\` | \`/tornado clear\` | \`/tornado griefing false\` | \`/tornado perf low|medium|high\` | \`/tornado effects true|false\`"
+          \`/tornado EF0..EF5\` | \`/tornado clear\` | \`/tornado griefing\` | \`/tornado perf low|medium|high\` | \`/tornado effects\` | \`/tornado clouds\` | \`/tornado chunkloader\`"
           fi

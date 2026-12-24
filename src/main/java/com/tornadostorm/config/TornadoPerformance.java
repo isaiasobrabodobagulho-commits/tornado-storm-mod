@@ -38,6 +38,8 @@ public final class TornadoPerformance {
     private static volatile Quality quality = Quality.MEDIUM;
     private static volatile boolean griefingEnabled = true;
     private static volatile boolean effectsEnabled = true;
+    private static volatile boolean chunkLoaderEnabled = true;
+    private static volatile boolean customCloudsEnabled = true;
 
     private TornadoPerformance() {}
 
@@ -63,5 +65,21 @@ public final class TornadoPerformance {
 
     public static void setEffectsEnabled(boolean enabled) {
         effectsEnabled = enabled;
+    }
+
+    public static boolean isChunkLoaderEnabled() {
+        return chunkLoaderEnabled;
+    }
+
+    public static void setChunkLoaderEnabled(boolean enabled) {
+        chunkLoaderEnabled = enabled;
+    }
+
+    public static boolean isCustomCloudsEnabled() {
+        return customCloudsEnabled;
+    }
+
+    public static void setCustomCloudsEnabled(boolean enabled) {
+        customCloudsEnabled = enabled;
     }
 }
