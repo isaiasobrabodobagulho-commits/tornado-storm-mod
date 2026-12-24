@@ -37,6 +37,7 @@ public final class TornadoPerformance {
     // Default MEDIUM is tuned specifically for smooth FPS on MediaTek Helio G99
     private static volatile Quality quality = Quality.MEDIUM;
     private static volatile boolean griefingEnabled = true;
+    private static volatile boolean effectsEnabled = true;
 
     private TornadoPerformance() {}
 
@@ -54,5 +55,13 @@ public final class TornadoPerformance {
 
     public static void setGriefingEnabled(boolean enabled) {
         griefingEnabled = enabled;
+    }
+
+    public static boolean isEffectsEnabled() {
+        return effectsEnabled;
+    }
+
+    public static void setEffectsEnabled(boolean enabled) {
+        effectsEnabled = enabled;
     }
 }

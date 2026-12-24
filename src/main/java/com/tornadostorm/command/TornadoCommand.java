@@ -114,6 +114,14 @@ public final class TornadoCommand {
                                         StringArgumentType.getString(ctx, "qualidade")
                                 ))))
 
+                // /tornado effects <true|false>
+                .then(Commands.literal("effects")
+                        .then(Commands.argument("ativo", BoolArgumentType.bool())
+                                .executes(ctx -> setEffects(
+                                        ctx.getSource(),
+                                        BoolArgumentType.getBool(ctx, "ativo")
+                                ))))
+
                 // /tornado info
                 .then(Commands.literal("info")
                         .executes(ctx -> showInfo(ctx.getSource())))
@@ -233,8 +241,17 @@ public final class TornadoCommand {
         return 1;
     }
 
+    private static int setEffects(CommandSourceStack source, boolean enabled) {
+        TornadoPerformance.setEffectsEnabled(enabled);
+        source.sendSuccess(() -> Component.literal("Efeitos atmosféricos (neblina + tremor de câmera): ")
+                .withStyle(ChatFormatting.WHITE)
+                .append(Component.literal(enabled ? "ATIVADOS" : "DESATIVADOS")
+                        .withStyle(enabled ? ChatFormatting.AQUA : ChatFormatting.YELLOW, ChatFormatting.BOLD)), true);
+        return 1;
+    }
+
     private static int showInfo(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("=== Tornado Storm — Escala EF0 a EF5 ===")
+        source.sendSuccess(() -> Component.literal("=== Tornado Storm v2.0 — Escala EF0 a EF5 ===")
                 .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), false);
         for (TornadoScale s : TornadoScale.values()) {
             source.sendSuccess(() -> Component.literal(s.code + " ")
@@ -242,7 +259,7 @@ public final class TornadoCommand {
                     .append(Component.literal("[" + s.label + "] • " + s.windSpeed + " • Raio: " + Math.round(s.pullRadius) + "m")
                             .withStyle(ChatFormatting.GRAY)), false);
         }
-        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | /tornado clear | /tornado griefing <true|false> | /tornado perf <low|medium|high>")
+        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | /tornado clear | /tornado griefing <true|false> | /tornado perf <low|medium|high> | /tornado effects <true|false>")
                 .withStyle(ChatFormatting.YELLOW), false);
         return 1;
     }

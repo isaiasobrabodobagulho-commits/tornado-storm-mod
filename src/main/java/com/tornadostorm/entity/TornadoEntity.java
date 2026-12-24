@@ -3,19 +3,24 @@ package com.tornadostorm.entity;
 import com.tornadostorm.config.TornadoPerformance;
 import com.tornadostorm.registry.ModEntities;
 import com.tornadostorm.tornado.TornadoScale;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
@@ -30,7 +35,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkHooks;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Main Tornado Entity supporting Enhanced Fujita scales EF0 through EF5.
@@ -53,6 +60,12 @@ public class TornadoEntity extends Entity {
 
     private static final int FORMATION_TICKS = 60;   // 3 seconds smooth touchdown
     private static final int DISSIPATION_TICKS = 70; // 3.5 seconds smooth fade-out
+
+    private final ServerBossEvent alertBar = new ServerBossEvent(
+            Component.literal("Tornado"),
+            BossEvent.BossBarColor.WHITE,
+            BossEvent.BossBarOverlay.PROGRESS
+    );
 
     private float moveAngle;
     private float angleDrift;
@@ -220,6 +233,55 @@ public class TornadoEntity extends Entity {
         if (!isDissipating() && strength > 0.6F && this.level() instanceof ServerLevel serverLevel) {
             maybeStrikeLightning(serverLevel);
         }
+
+        // 5. Update weather alert bar for nearby players (every 10 ticks)
+        if (this.tickCount % 10 == 0 && this.level() instanceof ServerLevel serverLevel) {
+            updateAlertBar(serverLevel, age);
+        }
+    }
+
+    private void updateAlertBar(ServerLevel serverLevel, int age) {
+        TornadoScale scale = getScale();
+        this.alertBar.setName(Component.literal("⚠ ALERTA DE TORNADO ")
+                .withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD)
+                .append(Component.literal(scale.code + " — " + scale.label)
+                        .withStyle(scale.color, ChatFormatting.BOLD))
+                .append(Component.literal(" (" + scale.windSpeed + ")")
+                        .withStyle(ChatFormatting.GRAY)));
+        this.alertBar.setColor(switch (scale) {
+            case EF0 -> BossEvent.BossBarColor.BLUE;
+            case EF1 -> BossEvent.BossBarColor.GREEN;
+            case EF2, EF3 -> BossEvent.BossBarColor.YELLOW;
+            case EF4 -> BossEvent.BossBarColor.RED;
+            case EF5 -> BossEvent.BossBarColor.PURPLE;
+        });
+        float remaining = 1.0F - Mth.clamp((float) age / (float) Math.max(1, getMaxLifetime()), 0.0F, 1.0F);
+        this.alertBar.setProgress(isDissipating() ? Math.max(0.0F, 1.0F - this.dissipateCounter / 30.0F) : remaining);
+        this.alertBar.setDarkenScreen(scale.level >= 4);
+
+        double alertRange = 75.0 + scale.level * 28.0;
+        double alertRangeSq = alertRange * alertRange;
+
+        Set<ServerPlayer> inRange = new HashSet<>();
+        for (ServerPlayer player : serverLevel.players()) {
+            double dx = player.getX() - this.getX();
+            double dz = player.getZ() - this.getZ();
+            if (dx * dx + dz * dz <= alertRangeSq) {
+                inRange.add(player);
+                this.alertBar.addPlayer(player);
+            }
+        }
+        for (ServerPlayer tracked : List.copyOf(this.alertBar.getPlayers())) {
+            if (!inRange.contains(tracked)) {
+                this.alertBar.removePlayer(tracked);
+            }
+        }
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        this.alertBar.removeAllPlayers();
+        super.remove(reason);
     }
 
     private void updateMovement() {

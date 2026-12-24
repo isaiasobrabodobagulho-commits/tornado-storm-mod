@@ -46,20 +46,27 @@ jobs:
             !build/libs/*-sources.jar
 
       # 6. Publica automaticamente o .jar na aba Releases (download direto em 1 toque no celular!)
-      - name: Publicar .jar na Release v1.0.0
+      - name: Publicar .jar na Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          JAR_FILE=$(ls build/libs/tornadostorm-*.jar | grep -v sources | head -n 1)
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 "$JAR_FILE" --clobber
+          MOD_VER=$(grep '^mod_version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')
+          TAG="v${MOD_VER}"
+          JAR_FILE=$(ls build/libs/tornadostorm-*-${MOD_VER}.jar | grep -v sources | head -n 1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$JAR_FILE" --clobber
           else
-            gh release create v1.0.0 "$JAR_FILE" \
-              --title "Tornado Storm v1.0.0 (Forge 1.20.1)" \
-              --notes "Mod de tornados EF0 a EF5 para Minecraft Forge 1.20.1, otimizado para MJ Launcher / Helio G99.
+            gh release create "$TAG" "$JAR_FILE" \
+              --title "Tornado Storm ${TAG} — Visual Cinematográfico (Forge 1.20.1)" \
+              --notes "Atualização visual completa (EF0 a EF5) para Minecraft Forge 1.20.1, otimizada para MJ Launcher / Helio G99!
 
-          ### Como instalar
-          1. Baixe o arquivo \`tornadostorm-1.20.1-1.0.0.jar\` abaixo.
-          2. Coloque na pasta \`.minecraft/mods\` do seu MJ Launcher (com Forge 1.20.1).
-          3. No jogo, use \`/tornado EF0\` até \`/tornado EF5\`, \`/tornado clear\`, \`/tornado griefing false\` ou \`/tornado perf low\`."
+          ### Novidades da ${TAG}
+          - Supercélula / nuvem-parede 3D volumétrica (cúpula esculpida)
+          - Sombreamento 3D direcional no funil + 3 camadas translúcidas + faixas de condensação
+          - Multi-vórtices reais orbitando em EF3, EF4 e EF5
+          - Faixas de vento (inflow) no chão + anel de detritos 3D em 2 camadas
+          - Neblina dinâmica de tempestade, flash de raio no céu, tremor de câmera e barra de Alerta Meteorológico
+
+          ### Comandos
+          \`/tornado EF0\` .. \`/tornado EF5\` | \`/tornado clear\` | \`/tornado griefing false\` | \`/tornado perf low|medium|high\` | \`/tornado effects true|false\`"
           fi
