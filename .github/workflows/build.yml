@@ -57,16 +57,12 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Supercell Sky & Chunkloader (Forge 1.20.1)" \
-              --notes "Atualização gigante para Minecraft Forge 1.20.1 (otimizada para MJ Launcher / Helio G99)!
+              --title "Tornado Storm ${TAG} — Supercélula Colossal & Visão de Longe (Forge 1.20.1)" \
+              --notes "Visual inspirado no ProtoManly's Weather otimizado para rodar liso no Helio G99 (sem Distant Horizons)!
 
           ### Novidades da ${TAG}
-          - **Tornados Chunkloader (3x3 chunks reais)** com \`ForgeChunkManager\` — o tornado continua vivo andando pelo mapa mesmo longe de você!
-          - **Visível de até 580 blocos de distância** (tanto a supercélula de nuvens quanto o funil lá no horizonte!)
-          - **Novo sistema de nuvens fofas volumétricas** no céu + supercélula de dezenas de nuvens fofas no topo (adeus cogumelo poligonal!)
-          - **Escala de perigo realista (EF0 → EF5)**: quanto mais forte, mais rápido gira, mais escuro fica e mais nuvens cobrem o céu!
-          - **Céu inteiro escuro de tempestade** + **vento forte com partículas voando** ao seu redor!
-
-          ### Comandos
-          \`/tornado EF0..EF5\` | \`/tornado clear\` | \`/tornado griefing\` | \`/tornado perf low|medium|high\` | \`/tornado effects\` | \`/tornado clouds\` | \`/tornado chunkloader\`"
+          - **Zero sumiço ao se afastar**: corrigido o corte de neblina + projeção de horizonte para ver o tornado e a supercélula a até **580 blocos** mesmo com Render Distance baixa no celular!
+          - **Nuvens BEM mais densas e visíveis** (textura reforçada + \`depthWrite = false\` + ordenação back-to-front: zero recortes ou transparência apagada!)
+          - **Supercélula COLOSSAL**: de 34 blocos (EF0) até **370 blocos de ponta a ponta no EF5**, com Wall Cloud escura, prateleira larga e bigorna alta iluminada!
+          - **Contraste cinematográfico** no horizonte verde-azulado para o funil escuro se destacar nitidamente + partículas de vento limpas (sem flocos brancos!)."
           fi

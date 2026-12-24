@@ -90,11 +90,11 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
         float touchdown = Mth.clamp(age / 55.0F, 0.05F, 1.0F);
         float totalHeight = scale.height;
 
-        // Darker menacing funnel colors on EF3-EF5
-        float darkMult = Mth.clamp(1.04F - scale.level * 0.06F, 0.68F, 1.04F);
-        float rBase = Mth.clamp(scale.red * darkMult + flashBoost * 0.42F, 0.05F, 1.0F);
-        float gBase = Mth.clamp(scale.green * darkMult + flashBoost * 0.48F, 0.06F, 1.0F);
-        float bBase = Mth.clamp(scale.blue * darkMult + flashBoost * 0.62F, 0.08F, 1.0F);
+        // Menacing dark funnel colors with crisp readability against the stormy horizon
+        float darkMult = Mth.clamp(1.06F - scale.level * 0.045F, 0.80F, 1.06F);
+        float rBase = Mth.clamp(scale.red * darkMult + flashBoost * 0.42F, 0.10F, 1.0F);
+        float gBase = Mth.clamp(scale.green * darkMult + flashBoost * 0.48F, 0.12F, 1.0F);
+        float bBase = Mth.clamp(scale.blue * darkMult + flashBoost * 0.62F, 0.15F, 1.0F);
 
         poseStack.pushPose();
 
@@ -106,16 +106,17 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
                 poseStack, funnelConsumer, scale, segments, layers,
                 time, totalHeight, touchdown, strength,
                 0.66F, 0.068F * spinMult, 0.028F * spinMult,
-                rBase * 0.56F, gBase * 0.59F, bBase * 0.66F, scale.alpha * 0.95F * strength,
+                rBase * 0.62F, gBase * 0.65F, bBase * 0.72F, scale.alpha * 0.96F * strength,
                 renderLight, 0.0F
         );
 
         // 1b. Main sculpted cumulonimbus funnel body
+        VertexConsumer outerFunnelConsumer = bufferSource.getBuffer(ModRenderTypes.volumetricCloud(FUNNEL_TEX));
         renderFunnelLayer(
-                poseStack, funnelConsumer, scale, segments, layers,
+                poseStack, outerFunnelConsumer, scale, segments, layers,
                 time, totalHeight, touchdown, strength,
                 1.00F, 0.048F * spinMult, 0.020F * spinMult,
-                rBase, gBase, bBase, scale.alpha * 0.74F * strength,
+                rBase, gBase, bBase, scale.alpha * 0.76F * strength,
                 renderLight, 0.37F
         );
 
@@ -131,23 +132,23 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
                 float orbitDist = scale.baseRadius * (0.88F + 0.16F * Mth.sin(time * 0.06F + i * 2.1F));
                 float subHeight = totalHeight * (0.48F + (i % 2) * 0.12F);
                 renderSubVortex(
-                        poseStack, funnelConsumer, scale, subSegs, subLayers,
+                        poseStack, outerFunnelConsumer, scale, subSegs, subLayers,
                         time, subHeight, subStrength, orbitAng, orbitDist, spinMult,
-                        rBase * 0.80F, gBase * 0.83F, bBase * 0.90F, scale.alpha * 0.64F * subStrength,
+                        rBase * 0.84F, gBase * 0.86F, bBase * 0.92F, scale.alpha * 0.66F * subStrength,
                         renderLight, i * 1.9F
                 );
             }
         }
 
         // === 2. FAST OUTER WIND CONDENSATION SHEATH + GROUND INFLOW BANDS ===
-        VertexConsumer windConsumer = bufferSource.getBuffer(RenderType.entityTranslucent(WIND_STREAK_TEX));
+        VertexConsumer windConsumer = bufferSource.getBuffer(ModRenderTypes.volumetricCloud(WIND_STREAK_TEX));
 
         renderFunnelLayer(
                 poseStack, windConsumer, scale, segments, Math.max(8, layers - 2),
                 time, totalHeight * 0.94F, touchdown, strength,
                 1.26F, 0.092F * spinMult, 0.036F * spinMult,
-                Math.min(1.0F, rBase * 1.18F), Math.min(1.0F, gBase * 1.20F), Math.min(1.0F, bBase * 1.26F),
-                0.44F * strength,
+                Math.min(1.0F, rBase * 1.22F), Math.min(1.0F, gBase * 1.24F), Math.min(1.0F, bBase * 1.30F),
+                0.46F * strength,
                 renderLight, 0.61F
         );
 
@@ -155,29 +156,29 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
             float inflowStrength = Mth.clamp((touchdown - 0.55F) / 0.45F, 0.0F, 1.0F) * strength;
             renderGroundInflow(
                     poseStack, windConsumer, scale, segments, time, inflowStrength, spinMult,
-                    Math.min(1.0F, rBase * 1.12F), Math.min(1.0F, gBase * 1.12F), Math.min(1.0F, bBase * 1.15F),
-                    0.48F * inflowStrength, renderLight
+                    Math.min(1.0F, rBase * 1.15F), Math.min(1.0F, gBase * 1.15F), Math.min(1.0F, bBase * 1.18F),
+                    0.50F * inflowStrength, renderLight
             );
         }
 
         // === 3. VOLUMETRIC 2-LAYER GROUND DEBRIS CLOUD SKIRT ===
         if (touchdown > 0.50F) {
             float debrisStrength = Mth.clamp((touchdown - 0.50F) / 0.50F, 0.0F, 1.0F) * strength;
-            VertexConsumer debrisConsumer = bufferSource.getBuffer(RenderType.entityTranslucent(DEBRIS_RING_TEX));
+            VertexConsumer debrisConsumer = bufferSource.getBuffer(ModRenderTypes.volumetricCloud(DEBRIS_RING_TEX));
             float dr = Mth.clamp(scale.debrisRed + flashBoost * 0.25F, 0.0F, 1.0F);
             float dg = Mth.clamp(scale.debrisGreen + flashBoost * 0.25F, 0.0F, 1.0F);
             float db = Mth.clamp(scale.debrisBlue + flashBoost * 0.30F, 0.0F, 1.0F);
 
             renderDebrisBowl(
                     poseStack, debrisConsumer, scale, segments, time, debrisStrength, spinMult,
-                    1.0F, 1.0F, dr * 0.84F, dg * 0.82F, db * 0.80F,
-                    scale.debrisAlpha * 0.92F * debrisStrength, renderLight, 0.0F
+                    1.0F, 1.0F, dr * 0.88F, dg * 0.86F, db * 0.84F,
+                    scale.debrisAlpha * 0.94F * debrisStrength, renderLight, 0.0F
             );
             if (!distantLod) {
                 renderDebrisBowl(
                         poseStack, debrisConsumer, scale, segments, time, debrisStrength, spinMult,
-                        1.40F, 1.25F, dr * 1.04F, dg * 1.02F, db * 1.00F,
-                        scale.debrisAlpha * 0.55F * debrisStrength, renderLight, 1.8F
+                        1.42F, 1.28F, dr * 1.06F, dg * 1.04F, db * 1.02F,
+                        scale.debrisAlpha * 0.58F * debrisStrength, renderLight, 1.8F
                 );
             }
         }

@@ -170,17 +170,17 @@ public final class TornadoAtmosphereEvents {
         }
 
         for (int i = 0; i < windCount; i++) {
-            double px = player.getX() + (level.random.nextDouble() - 0.5) * 32.0;
-            double py = player.getY() - 2.0 + level.random.nextDouble() * 14.0;
-            double pz = player.getZ() + (level.random.nextDouble() - 0.5) * 32.0;
+            double px = player.getX() + (level.random.nextDouble() - 0.5) * 34.0;
+            double py = player.getY() - 1.5 + level.random.nextDouble() * 13.0;
+            double pz = player.getZ() + (level.random.nextDouble() - 0.5) * 34.0;
 
             float roll = level.random.nextFloat();
-            if (roll < 0.35F) {
-                // Fast wind mist/gust streaks
-                level.addParticle(ParticleTypes.CLOUD, px, py, pz, vx * 1.15, vy, vz * 1.15);
-            } else if (roll < 0.70F) {
-                // Windblown ash/leaves specks slicing through the air
-                level.addParticle(scale.level >= 3 ? ParticleTypes.ASH : ParticleTypes.WHITE_ASH, px, py, pz, vx * 1.35, vy * 0.8, vz * 1.35);
+            if (roll < 0.38F) {
+                // Smooth wind mist wisps slicing horizontally
+                level.addParticle(ParticleTypes.CLOUD, px, py, pz, vx * 1.25, vy, vz * 1.25);
+            } else if (roll < 0.62F) {
+                // Soft swirling storm wind puff
+                level.addParticle(ParticleTypes.POOF, px, py, pz, vx * 1.10, vy * 0.9, vz * 1.10);
             } else {
                 // Local terrain dust/sand/dirt kicked up by the wind!
                 level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy + 0.06, vz);
@@ -204,18 +204,18 @@ public final class TornadoAtmosphereEvents {
             return;
         }
 
-        // Deeper dark storm fog scaling from cool gray (EF0-1) to ominous near-black storm slate (EF4-5)
-        float targetR = dominantScale >= 4 ? 0.08F : (dominantScale >= 2 ? 0.14F : 0.24F);
-        float targetG = dominantScale >= 4 ? 0.10F : (dominantScale >= 2 ? 0.18F : 0.28F);
-        float targetB = dominantScale >= 4 ? 0.13F : (dominantScale >= 2 ? 0.22F : 0.33F);
+        // ProtoManly-style luminous greenish-slate horizon so the dark funnel silhouette stands out clearly!
+        float targetR = dominantScale >= 4 ? 0.18F : (dominantScale >= 2 ? 0.23F : 0.30F);
+        float targetG = dominantScale >= 4 ? 0.25F : (dominantScale >= 2 ? 0.30F : 0.35F);
+        float targetB = dominantScale >= 4 ? 0.29F : (dominantScale >= 2 ? 0.35F : 0.42F);
 
-        float blend = Mth.clamp(smoothedStormIntensity * (0.68F + dominantScale * 0.05F), 0.0F, 0.90F);
+        float blend = Mth.clamp(smoothedStormIntensity * (0.62F + dominantScale * 0.04F), 0.0F, 0.82F);
         float r = Mth.lerp(blend, event.getRed(), targetR);
         float g = Mth.lerp(blend, event.getGreen(), targetG);
         float b = Mth.lerp(blend, event.getBlue(), targetB);
 
         if (smoothedFlash > 0.01F) {
-            float fl = Mth.clamp(smoothedFlash * 0.58F, 0.0F, 0.68F);
+            float fl = Mth.clamp(smoothedFlash * 0.55F, 0.0F, 0.65F);
             r = Mth.lerp(fl, r, 0.78F);
             g = Mth.lerp(fl, g, 0.86F);
             b = Mth.lerp(fl, b, 1.00F);
@@ -228,17 +228,17 @@ public final class TornadoAtmosphereEvents {
 
     @SubscribeEvent
     public static void onRenderFog(ViewportEvent.RenderFog event) {
-        if (!TornadoPerformance.isEffectsEnabled() || smoothedStormIntensity < 0.10F) {
+        if (!TornadoPerformance.isEffectsEnabled() || smoothedStormIntensity < 0.12F) {
             return;
         }
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) {
             return;
         }
 
-        // Keep long-range horizon visible while adding atmospheric storm haze!
+        // Gentle atmospheric haze only — never swallow tornadoes on low mobile render distance!
         float far = event.getFarPlaneDistance();
-        float targetFar = Math.max(58.0F, far * (1.0F - smoothedStormIntensity * 0.32F));
-        float targetNear = Math.min(event.getNearPlaneDistance(), targetFar * 0.25F);
+        float targetFar = Math.max(85.0F, far * (1.0F - smoothedStormIntensity * 0.16F));
+        float targetNear = Math.min(event.getNearPlaneDistance(), targetFar * 0.32F);
 
         event.setNearPlaneDistance(targetNear);
         event.setFarPlaneDistance(targetFar);
