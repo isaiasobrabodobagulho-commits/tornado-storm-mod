@@ -1,0 +1,58 @@
+package com.tornadostorm.config;
+
+/**
+ * Runtime performance and gameplay settings tuned for mobile (Helio G99 / MJ Launcher) and PC.
+ */
+public final class TornadoPerformance {
+
+    public enum Quality {
+        LOW("low", 10, 10, 12, 1),
+        MEDIUM("medium", 14, 14, 28, 2),
+        HIGH("high", 20, 18, 52, 4);
+
+        public final String id;
+        public final int radialSegments;
+        public final int verticalLayers;
+        public final int maxDebrisPerTornado;
+        public final int particleMultiplier;
+
+        Quality(String id, int radialSegments, int verticalLayers, int maxDebrisPerTornado, int particleMultiplier) {
+            this.id = id;
+            this.radialSegments = radialSegments;
+            this.verticalLayers = verticalLayers;
+            this.maxDebrisPerTornado = maxDebrisPerTornado;
+            this.particleMultiplier = particleMultiplier;
+        }
+
+        public static Quality byName(String name) {
+            for (Quality q : values()) {
+                if (q.id.equalsIgnoreCase(name)) {
+                    return q;
+                }
+            }
+            return MEDIUM;
+        }
+    }
+
+    // Default MEDIUM is tuned specifically for smooth FPS on MediaTek Helio G99
+    private static volatile Quality quality = Quality.MEDIUM;
+    private static volatile boolean griefingEnabled = true;
+
+    private TornadoPerformance() {}
+
+    public static Quality getQuality() {
+        return quality;
+    }
+
+    public static void setQuality(Quality newQuality) {
+        quality = newQuality != null ? newQuality : Quality.MEDIUM;
+    }
+
+    public static boolean isGriefingEnabled() {
+        return griefingEnabled;
+    }
+
+    public static void setGriefingEnabled(boolean enabled) {
+        griefingEnabled = enabled;
+    }
+}

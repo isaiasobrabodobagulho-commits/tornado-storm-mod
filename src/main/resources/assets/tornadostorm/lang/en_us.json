@@ -1,0 +1,10 @@
+{
+  "entity.tornadostorm.tornado": "Tornado",
+  "entity.tornadostorm.debris_block": "Tornado Debris",
+  "tornadostorm.scale.ef0": "EF0 - Gale Tornado",
+  "tornadostorm.scale.ef1": "EF1 - Moderate Tornado",
+  "tornadostorm.scale.ef2": "EF2 - Significant Tornado",
+  "tornadostorm.scale.ef3": "EF3 - Severe Tornado",
+  "tornadostorm.scale.ef4": "EF4 - Devastating Tornado",
+  "tornadostorm.scale.ef5": "EF5 - Incredible Tornado"
+}

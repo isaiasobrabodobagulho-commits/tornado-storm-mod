@@ -1,0 +1,153 @@
+package com.tornadostorm.tornado;
+
+import net.minecraft.ChatFormatting;
+
+/**
+ * Enhanced Fujita Scale (EF0 - EF5) definitions with visual geometry,
+ * storm coloration, wind physics, and block destruction tiers.
+ */
+public enum TornadoScale {
+    EF0(
+            0, "EF0", "Leve (Gale)", "105–137 km/h", ChatFormatting.AQUA,
+            0.75f, 3.8f, 28.0f, 11.0f, 1.45f,
+            0.82f, 0.86f, 0.90f, 0.62f,
+            0.74f, 0.68f, 0.60f, 0.45f,
+            10.5f, 0.065f, 0.085f, 0.035f, 0.055f,
+            0.25f, 1, 8, 0.0f, 1.35f
+    ),
+    EF1(
+            1, "EF1", "Moderado", "138–177 km/h", ChatFormatting.GREEN,
+            1.35f, 6.2f, 36.0f, 16.0f, 1.65f,
+            0.72f, 0.76f, 0.81f, 0.72f,
+            0.66f, 0.60f, 0.52f, 0.58f,
+            15.0f, 0.105f, 0.130f, 0.068f, 0.070f,
+            0.75f, 2, 14, 0.0f, 1.15f
+    ),
+    EF2(
+            2, "EF2", "Significativo", "178–217 km/h", ChatFormatting.YELLOW,
+            2.20f, 9.4f, 46.0f, 23.0f, 1.40f,
+            0.58f, 0.62f, 0.68f, 0.80f,
+            0.56f, 0.50f, 0.43f, 0.68f,
+            20.0f, 0.150f, 0.185f, 0.105f, 0.085f,
+            2.10f, 3, 22, 0.002f, 1.00f
+    ),
+    EF3(
+            3, "EF3", "Severo", "218–266 km/h", ChatFormatting.GOLD,
+            3.40f, 13.5f, 58.0f, 32.0f, 1.15f,
+            0.44f, 0.48f, 0.54f, 0.87f,
+            0.46f, 0.41f, 0.36f, 0.78f,
+            26.5f, 0.210f, 0.245f, 0.145f, 0.100f,
+            3.60f, 4, 30, 0.006f, 0.88f
+    ),
+    EF4(
+            4, "EF4", "Devastador", "267–322 km/h", ChatFormatting.RED,
+            5.00f, 18.5f, 70.0f, 44.0f, 0.85f,
+            0.32f, 0.35f, 0.41f, 0.92f,
+            0.37f, 0.33f, 0.29f, 0.85f,
+            34.0f, 0.285f, 0.320f, 0.195f, 0.115f,
+            6.00f, 6, 40, 0.014f, 0.76f
+    ),
+    EF5(
+            5, "EF5", "Catastrófico", "> 322 km/h", ChatFormatting.DARK_PURPLE,
+            7.20f, 25.0f, 84.0f, 58.0f, 0.60f,
+            0.22f, 0.24f, 0.30f, 0.96f,
+            0.28f, 0.25f, 0.22f, 0.92f,
+            44.0f, 0.370f, 0.410f, 0.250f, 0.130f,
+            25.00f, 9, 52, 0.028f, 0.65f
+    );
+
+    public final int level;
+    public final String code;
+    public final String label;
+    public final String windSpeed;
+    public final ChatFormatting color;
+
+    // Visual funnel geometry
+    public final float baseRadius;
+    public final float topRadius;
+    public final float height;
+    public final float wallCloudRadius;
+    public final float swayAmplitude;
+
+    // Funnel cloud color
+    public final float red;
+    public final float green;
+    public final float blue;
+    public final float alpha;
+
+    // Base debris skirt color
+    public final float debrisRed;
+    public final float debrisGreen;
+    public final float debrisBlue;
+    public final float debrisAlpha;
+
+    // Physics
+    public final float pullRadius;
+    public final float pullStrength;
+    public final float swirlStrength;
+    public final float liftStrength;
+    public final float moveSpeed;
+
+    // Destruction & storm effects
+    public final float maxDestroySpeed;
+    public final int blocksPerTick;
+    public final int idealDebrisCount;
+    public final float lightningChance;
+    public final float soundPitch;
+
+    TornadoScale(
+            int level, String code, String label, String windSpeed, ChatFormatting color,
+            float baseRadius, float topRadius, float height, float wallCloudRadius, float swayAmplitude,
+            float red, float green, float blue, float alpha,
+            float debrisRed, float debrisGreen, float debrisBlue, float debrisAlpha,
+            float pullRadius, float pullStrength, float swirlStrength, float liftStrength, float moveSpeed,
+            float maxDestroySpeed, int blocksPerTick, int idealDebrisCount, float lightningChance, float soundPitch
+    ) {
+        this.level = level;
+        this.code = code;
+        this.label = label;
+        this.windSpeed = windSpeed;
+        this.color = color;
+        this.baseRadius = baseRadius;
+        this.topRadius = topRadius;
+        this.height = height;
+        this.wallCloudRadius = wallCloudRadius;
+        this.swayAmplitude = swayAmplitude;
+        this.red = red;
+        this.green = green;
+        this.blue = blue;
+        this.alpha = alpha;
+        this.debrisRed = debrisRed;
+        this.debrisGreen = debrisGreen;
+        this.debrisBlue = debrisBlue;
+        this.debrisAlpha = debrisAlpha;
+        this.pullRadius = pullRadius;
+        this.pullStrength = pullStrength;
+        this.swirlStrength = swirlStrength;
+        this.liftStrength = liftStrength;
+        this.moveSpeed = moveSpeed;
+        this.maxDestroySpeed = maxDestroySpeed;
+        this.blocksPerTick = blocksPerTick;
+        this.idealDebrisCount = idealDebrisCount;
+        this.lightningChance = lightningChance;
+        this.soundPitch = soundPitch;
+    }
+
+    public static TornadoScale byLevel(int level) {
+        TornadoScale[] vals = values();
+        if (level < 0) return vals[0];
+        if (level >= vals.length) return vals[vals.length - 1];
+        return vals[level];
+    }
+
+    public static TornadoScale parse(String input) {
+        if (input == null) return null;
+        String clean = input.trim().toUpperCase();
+        for (TornadoScale s : values()) {
+            if (s.code.equals(clean) || String.valueOf(s.level).equals(clean)) {
+                return s;
+            }
+        }
+        return null;
+    }
+}
