@@ -57,12 +57,13 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Supercélula Colossal & Visão de Longe (Forge 1.20.1)" \
-              --notes "Visual inspirado no ProtoManly's Weather otimizado para rodar liso no Helio G99 (sem Distant Horizons)!
+              --title "Tornado Storm ${TAG} — Mothership Supercell Edition (Forge 1.20.1)" \
+              --notes "Visual nível cinema / ProtoManly liberado para celulares com Helio G99+ e PC!
 
           ### Novidades da ${TAG}
-          - **Zero sumiço ao se afastar**: corrigido o corte de neblina + projeção de horizonte para ver o tornado e a supercélula a até **580 blocos** mesmo com Render Distance baixa no celular!
-          - **Nuvens BEM mais densas e visíveis** (textura reforçada + \`depthWrite = false\` + ordenação back-to-front: zero recortes ou transparência apagada!)
-          - **Supercélula COLOSSAL**: de 34 blocos (EF0) até **370 blocos de ponta a ponta no EF5**, com Wall Cloud escura, prateleira larga e bigorna alta iluminada!
-          - **Contraste cinematográfico** no horizonte verde-azulado para o funil escuro se destacar nitidamente + partículas de vento limpas (sem flocos brancos!)."
+          - **Supercélula Nave-Mãe (Mothership) em 5 andares estriados**: 200 a 320 nuvens empilhadas em anéis fechados (Wall Cloud escura → 3 prateleiras com contraste claro/escuro → Bigorna cumulonimbus alta), com **rotação lenta e majestosa** (adeus pá de ventilador!).
+          - **Raios 3D ramificados dentro da supercélula** riscando o céu em EF3–EF5!
+          - **Fim 100% dos flocos/quadrados brancos pixelados**: substituídos por **fitas 3D reais de vento** cortando o ar + poeira do terreno!
+          - **Funil mais liso e detalhado**: 22×20 segmentos no padrão \`MEDIUM\` + até **4 sub-vórtices** no EF5!
+          - **Nuvens do céu em grupos cumulus** (4 puffs por nuvem) + visão de longe até 580 blocos sem Distant Horizons!"
           fi

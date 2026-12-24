@@ -120,21 +120,21 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
                 renderLight, 0.37F
         );
 
-        // 1c. Multi-vortex satellite sub-funnels orbiting major tornadoes (EF3-EF5)
-        if (!distantLod && scale.level >= 3 && quality != TornadoPerformance.Quality.LOW && touchdown > 0.65F) {
-            int subCount = scale.level >= 4 ? 3 : 2;
-            float subStrength = Mth.clamp((touchdown - 0.65F) / 0.35F, 0.0F, 1.0F) * strength;
-            int subSegs = Math.max(8, segments / 2);
-            int subLayers = Math.max(7, layers / 2);
+        // 1c. Multi-vortex satellite sub-funnels orbiting major tornadoes (EF3=2, EF4=3, EF5=4!)
+        if (!distantLod && scale.level >= 3 && quality != TornadoPerformance.Quality.LOW && touchdown > 0.60F) {
+            int subCount = scale.level >= 5 ? 4 : (scale.level == 4 ? 3 : 2);
+            float subStrength = Mth.clamp((touchdown - 0.60F) / 0.40F, 0.0F, 1.0F) * strength;
+            int subSegs = Math.max(10, segments / 2);
+            int subLayers = Math.max(9, layers / 2);
 
             for (int i = 0; i < subCount; i++) {
-                float orbitAng = time * (0.042F * spinMult) + i * (Mth.TWO_PI / subCount);
-                float orbitDist = scale.baseRadius * (0.88F + 0.16F * Mth.sin(time * 0.06F + i * 2.1F));
-                float subHeight = totalHeight * (0.48F + (i % 2) * 0.12F);
+                float orbitAng = time * (0.044F * spinMult) + i * (Mth.TWO_PI / subCount);
+                float orbitDist = scale.baseRadius * (0.92F + 0.18F * Mth.sin(time * 0.06F + i * 2.1F));
+                float subHeight = totalHeight * (0.50F + (i % 2) * 0.14F);
                 renderSubVortex(
                         poseStack, outerFunnelConsumer, scale, subSegs, subLayers,
                         time, subHeight, subStrength, orbitAng, orbitDist, spinMult,
-                        rBase * 0.84F, gBase * 0.86F, bBase * 0.92F, scale.alpha * 0.66F * subStrength,
+                        rBase * 0.86F, gBase * 0.88F, bBase * 0.94F, scale.alpha * 0.72F * subStrength,
                         renderLight, i * 1.9F
                 );
             }

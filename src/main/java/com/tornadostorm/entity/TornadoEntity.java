@@ -587,8 +587,8 @@ public class TornadoEntity extends Entity {
                 double vy = 0.08 + this.random.nextDouble() * 0.08;
 
                 this.level().addParticle(
-                        scale.level >= 3 ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CLOUD,
-                        px, py, pz, vx, vy, vz
+                        scale.level >= 3 ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                        px, py, pz, vx * 0.55, vy * 0.6, vz * 0.55
                 );
             }
         }

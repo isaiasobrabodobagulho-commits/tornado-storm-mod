@@ -171,19 +171,16 @@ public final class TornadoAtmosphereEvents {
 
         for (int i = 0; i < windCount; i++) {
             double px = player.getX() + (level.random.nextDouble() - 0.5) * 34.0;
-            double py = player.getY() - 1.5 + level.random.nextDouble() * 13.0;
+            double py = player.getY() - 1.5 + level.random.nextDouble() * 11.0;
             double pz = player.getZ() + (level.random.nextDouble() - 0.5) * 34.0;
 
             float roll = level.random.nextFloat();
-            if (roll < 0.38F) {
-                // Smooth wind mist wisps slicing horizontally
-                level.addParticle(ParticleTypes.CLOUD, px, py, pz, vx * 1.25, vy, vz * 1.25);
-            } else if (roll < 0.62F) {
-                // Soft swirling storm wind puff
-                level.addParticle(ParticleTypes.POOF, px, py, pz, vx * 1.10, vy * 0.9, vz * 1.10);
-            } else {
-                // Local terrain dust/sand/dirt kicked up by the wind!
-                level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy + 0.06, vz);
+            if (roll < 0.72F) {
+                // Real terrain dust/sand/dirt/grass kicked up by the howling wind (zero white blocky pixels!)
+                level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy + 0.05, vz);
+            } else if (scale.level >= 2 && level.random.nextFloat() < 0.45F) {
+                // Soft dark storm mist wisp
+                level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, px, py, pz, vx * 0.55, vy * 0.35, vz * 0.55);
             }
         }
 

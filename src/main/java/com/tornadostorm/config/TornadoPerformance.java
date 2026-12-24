@@ -6,9 +6,9 @@ package com.tornadostorm.config;
 public final class TornadoPerformance {
 
     public enum Quality {
-        LOW("low", 10, 10, 12, 1),
-        MEDIUM("medium", 14, 14, 28, 2),
-        HIGH("high", 20, 18, 52, 4);
+        LOW("low", 14, 14, 18, 1),
+        MEDIUM("medium", 22, 20, 38, 2),
+        HIGH("high", 28, 24, 64, 3);
 
         public final String id;
         public final int radialSegments;
