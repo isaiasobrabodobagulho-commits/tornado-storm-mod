@@ -3,6 +3,7 @@ package com.tornadostorm.network;
 import com.tornadostorm.TornadoStormMod;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -12,7 +13,7 @@ import java.util.Optional;
 
 public final class ModNetwork {
 
-    private static final String PROTOCOL_VERSION = "3";
+    private static final String PROTOCOL_VERSION = "4";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(TornadoStormMod.MOD_ID, "main"),
@@ -36,5 +37,9 @@ public final class ModNetwork {
 
     public static void sendToDimension(ServerLevel level, Object packet) {
         CHANNEL.send(PacketDistributor.DIMENSION.with(level::dimension), packet);
+    }
+
+    public static void sendToPlayer(ServerPlayer player, Object packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 }

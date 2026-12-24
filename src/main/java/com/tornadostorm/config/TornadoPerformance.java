@@ -24,13 +24,19 @@ public final class TornadoPerformance {
             this.particleMultiplier = particleMultiplier;
         }
 
-        public static Quality byName(String name) {
+        public static Quality parseOrNull(String name) {
+            if (name == null) return null;
             for (Quality q : values()) {
                 if (q.id.equalsIgnoreCase(name)) {
                     return q;
                 }
             }
-            return MEDIUM;
+            return null;
+        }
+
+        public static Quality byName(String name) {
+            Quality parsed = parseOrNull(name);
+            return parsed != null ? parsed : MEDIUM;
         }
     }
 

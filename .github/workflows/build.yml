@@ -57,13 +57,15 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Mothership Supercell Edition (Forge 1.20.1)" \
-              --notes "Visual nível cinema / ProtoManly liberado para celulares com Helio G99+ e PC!
+              --title "Tornado Storm ${TAG} — Volumetric Supercell Overhaul (Forge 1.20.1)" \
+              --notes "Grande reconstrução visual e de desempenho da v4.1.0 para Forge 1.20.1 (otimizado para celular Helio G99 / GL4ES / MobileGlues e PC)!
 
           ### Novidades da ${TAG}
-          - **Supercélula Nave-Mãe (Mothership) em 5 andares estriados**: 200 a 320 nuvens empilhadas em anéis fechados (Wall Cloud escura → 3 prateleiras com contraste claro/escuro → Bigorna cumulonimbus alta), com **rotação lenta e majestosa** (adeus pá de ventilador!).
-          - **Raios 3D ramificados dentro da supercélula** riscando o céu em EF3–EF5!
-          - **Fim 100% dos flocos/quadrados brancos pixelados**: substituídos por **fitas 3D reais de vento** cortando o ar + poeira do terreno!
-          - **Funil mais liso e detalhado**: 22×20 segmentos no padrão \`MEDIUM\` + até **4 sub-vórtices** no EF5!
-          - **Nuvens do céu em grupos cumulus** (4 puffs por nuvem) + visão de longe até 580 blocos sem Distant Horizons!"
+          - **Pipeline unificado de funil sem rasgões nem duplicação**: renderização única de 0 a 580 blocos com backface culling real, shader sem \`discard\`/\`double-lighting\`, filtragem bilinear (\`blur=true\`) e ordenação 3D correta (Nuvens Traseiras → Funil → Wall Cloud & Poeira Frontal → Raios).
+          - **Conexão orgânica Funil ↔ Wall Cloud**: funil em trombeta suave envolto por véu espiralado de condensação entrando organicamente na supercélula (sem topo cortado), com formação e descida suaves.
+          - **Nuvem volumétrica de poeira/detritos na base**: substituição total da cúpula poligonal antiga por dezenas de puffs turbulentos rotacionados + blocos reais orbitando com interpolação suave (\`lerpTo\`).
+          - **Supercélula e nuvens naturais sem \"panquecas\"**: atlas 2×2 com 3 nuvens cumulus assimétricas + rotação individual por puff, bandas espiraladas de mesociclone e paleta equilibrada de EF0 a EF5.
+          - **Raios 3D contínuos, finos e ramificados**: visíveis de qualquer ângulo com brilho aditivo localizado nas nuvens próximas ao raio.
+          - **Neblina atmosférica (aerial perspective) & horizonte contínuo**: esmaecimento progressivo à distância sem funil flutuando no vazio e domo de tempestade sem degrau no horizonte.
+          - **Correções de estabilidade e performance**: frustum culling, pools sem alocação por frame, respeito a \`FogType.NONE\`/\`mobGriefing\`/dimensões (Nether/End) e proteção contra quebra de baús/BlockEntities."
           fi

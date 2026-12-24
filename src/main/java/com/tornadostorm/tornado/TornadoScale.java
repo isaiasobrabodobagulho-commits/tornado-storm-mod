@@ -1,57 +1,58 @@
 package com.tornadostorm.tornado;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.util.Mth;
 
 /**
- * Enhanced Fujita Scale (EF0 - EF5) definitions with visual geometry,
- * storm coloration, wind physics, and block destruction tiers.
+ * Enhanced Fujita Scale (EF0 - EF5) definitions with unified funnel geometry,
+ * natural storm coloration, wind physics, and block destruction tiers.
  */
 public enum TornadoScale {
     EF0(
             0, "EF0", "Leve (Gale)", "105–137 km/h", ChatFormatting.AQUA,
-            0.75f, 3.8f, 28.0f, 11.0f, 1.45f,
-            0.82f, 0.86f, 0.90f, 0.62f,
-            0.74f, 0.68f, 0.60f, 0.45f,
+            0.70f, 4.2f, 30.0f, 13.0f, 1.55f,
+            0.84f, 0.87f, 0.91f, 0.66f,
+            0.70f, 0.64f, 0.56f, 0.42f,
             10.5f, 0.065f, 0.085f, 0.035f, 0.055f,
             0.25f, 1, 8, 0.0f, 1.35f
     ),
     EF1(
             1, "EF1", "Moderado", "138–177 km/h", ChatFormatting.GREEN,
-            1.35f, 6.2f, 36.0f, 16.0f, 1.65f,
-            0.72f, 0.76f, 0.81f, 0.72f,
-            0.66f, 0.60f, 0.52f, 0.58f,
+            1.30f, 6.6f, 38.0f, 18.0f, 1.70f,
+            0.76f, 0.80f, 0.85f, 0.76f,
+            0.64f, 0.58f, 0.50f, 0.54f,
             15.0f, 0.105f, 0.130f, 0.068f, 0.070f,
             0.75f, 2, 14, 0.0f, 1.15f
     ),
     EF2(
             2, "EF2", "Significativo", "178–217 km/h", ChatFormatting.YELLOW,
-            2.20f, 9.4f, 46.0f, 23.0f, 1.40f,
-            0.58f, 0.62f, 0.68f, 0.80f,
-            0.56f, 0.50f, 0.43f, 0.68f,
+            2.15f, 9.8f, 48.0f, 25.0f, 1.40f,
+            0.64f, 0.68f, 0.74f, 0.84f,
+            0.55f, 0.49f, 0.43f, 0.64f,
             20.0f, 0.150f, 0.185f, 0.105f, 0.085f,
             2.10f, 3, 22, 0.002f, 1.00f
     ),
     EF3(
             3, "EF3", "Severo", "218–266 km/h", ChatFormatting.GOLD,
-            3.40f, 13.5f, 58.0f, 32.0f, 1.15f,
-            0.44f, 0.48f, 0.54f, 0.87f,
-            0.46f, 0.41f, 0.36f, 0.78f,
+            3.25f, 13.8f, 60.0f, 35.0f, 1.15f,
+            0.52f, 0.56f, 0.62f, 0.90f,
+            0.47f, 0.42f, 0.37f, 0.74f,
             26.5f, 0.210f, 0.245f, 0.145f, 0.100f,
             3.60f, 4, 30, 0.006f, 0.88f
     ),
     EF4(
             4, "EF4", "Devastador", "267–322 km/h", ChatFormatting.RED,
-            5.00f, 18.5f, 70.0f, 44.0f, 0.85f,
-            0.32f, 0.35f, 0.41f, 0.92f,
-            0.37f, 0.33f, 0.29f, 0.85f,
+            4.80f, 18.8f, 72.0f, 46.0f, 0.88f,
+            0.41f, 0.45f, 0.51f, 0.94f,
+            0.40f, 0.36f, 0.32f, 0.82f,
             34.0f, 0.285f, 0.320f, 0.195f, 0.115f,
             6.00f, 6, 40, 0.014f, 0.76f
     ),
     EF5(
             5, "EF5", "Catastrófico", "> 322 km/h", ChatFormatting.DARK_PURPLE,
-            7.20f, 25.0f, 84.0f, 58.0f, 0.60f,
-            0.22f, 0.24f, 0.30f, 0.96f,
-            0.28f, 0.25f, 0.22f, 0.92f,
+            6.80f, 24.5f, 86.0f, 60.0f, 0.68f,
+            0.33f, 0.36f, 0.42f, 0.97f,
+            0.34f, 0.31f, 0.28f, 0.88f,
             44.0f, 0.370f, 0.410f, 0.250f, 0.130f,
             25.00f, 9, 52, 0.028f, 0.65f
     );
@@ -75,7 +76,7 @@ public enum TornadoScale {
     public final float blue;
     public final float alpha;
 
-    // Base debris skirt color
+    // Base debris cloud tint
     public final float debrisRed;
     public final float debrisGreen;
     public final float debrisBlue;
@@ -131,6 +132,28 @@ public enum TornadoScale {
         this.idealDebrisCount = idealDebrisCount;
         this.lightningChance = lightningChance;
         this.soundPitch = soundPitch;
+    }
+
+    /**
+     * Unified organic funnel radius profile shared by both physics and renderer.
+     * Sweeps smoothly from ground contact up into an inverted-trumpet collar entering the wall cloud.
+     */
+    public float getFunnelRadiusAt(float t) {
+        float clamped = Mth.clamp(t, 0.0F, 1.0F);
+        double power = this.level >= 4 ? 1.28 : (this.level >= 2 ? 1.48 : 1.62);
+        float coreCurve = (float) Math.pow(clamped, power);
+        float baseToTop = Mth.lerp(coreCurve, this.baseRadius, this.topRadius);
+
+        // Organic inverted-bell / trumpet collar flare in the upper 35% merging into the wall cloud
+        float flareT = Mth.clamp((clamped - 0.62F) / 0.38F, 0.0F, 1.0F);
+        float smoothFlare = flareT * flareT * (3.0F - 2.0F * flareT);
+        float collarBonus = this.topRadius * 0.45F * smoothFlare * smoothFlare;
+
+        // Subtle base ground-contact flare for realistic touchdown suction skirt
+        float footT = Mth.clamp((0.12F - clamped) / 0.12F, 0.0F, 1.0F);
+        float footBonus = this.baseRadius * 0.16F * footT * footT;
+
+        return baseToTop + collarBonus + footBonus;
     }
 
     public static TornadoScale byLevel(int level) {

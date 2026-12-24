@@ -246,7 +246,11 @@ public final class TornadoCommand {
     }
 
     private static int setPerformance(CommandSourceStack source, String qualityStr) {
-        TornadoPerformance.Quality quality = TornadoPerformance.Quality.byName(qualityStr);
+        TornadoPerformance.Quality quality = TornadoPerformance.Quality.parseOrNull(qualityStr);
+        if (quality == null) {
+            source.sendFailure(Component.literal("Qualidade inválida! Use: low, medium ou high."));
+            return 0;
+        }
         TornadoPerformance.setQuality(quality);
         source.sendSuccess(() -> Component.literal("Modo gráfico dos tornados: ")
                 .withStyle(ChatFormatting.WHITE)
@@ -293,7 +297,7 @@ public final class TornadoCommand {
     }
 
     private static int showInfo(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("=== Tornado Storm v3.0 — Supercell & Chunkloader ===")
+        source.sendSuccess(() -> Component.literal("=== Tornado Storm v4.1 — Supercell & Chunkloader ===")
                 .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), false);
         for (TornadoScale s : TornadoScale.values()) {
             source.sendSuccess(() -> Component.literal(s.code + " ")
@@ -301,7 +305,7 @@ public final class TornadoCommand {
                     .append(Component.literal("[" + s.label + "] • " + s.windSpeed + " • Raio: " + Math.round(s.pullRadius) + "m")
                             .withStyle(ChatFormatting.GRAY)), false);
         }
-        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | clear | griefing | perf | effects | clouds | chunkloader")
+        source.sendSuccess(() -> Component.literal("Uso: /tornado <EF0..EF5> | spawn | list | clear | griefing | perf | effects | clouds | chunkloader")
                 .withStyle(ChatFormatting.YELLOW), false);
         return 1;
     }

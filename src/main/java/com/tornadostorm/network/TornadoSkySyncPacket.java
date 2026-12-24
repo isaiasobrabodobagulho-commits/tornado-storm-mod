@@ -17,6 +17,8 @@ import java.util.function.Supplier;
  */
 public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
 
+    private static final int MAX_SYNC_TORNADOES = 64;
+
     public record TornadoSummary(
             int entityId,
             double x,
@@ -30,8 +32,10 @@ public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
     ) {}
 
     public static void encode(TornadoSkySyncPacket packet, FriendlyByteBuf buf) {
-        buf.writeVarInt(packet.tornadoes.size());
-        for (TornadoSummary t : packet.tornadoes) {
+        int count = Math.min(packet.tornadoes.size(), MAX_SYNC_TORNADOES);
+        buf.writeVarInt(count);
+        for (int i = 0; i < count; i++) {
+            TornadoSummary t = packet.tornadoes.get(i);
             buf.writeVarInt(t.entityId);
             buf.writeDouble(t.x);
             buf.writeDouble(t.y);
@@ -45,8 +49,9 @@ public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
     }
 
     public static TornadoSkySyncPacket decode(FriendlyByteBuf buf) {
-        int count = buf.readVarInt();
-        List<TornadoSummary> list = new ArrayList<>(Math.min(count, 64));
+        int rawCount = buf.readVarInt();
+        int count = Math.max(0, Math.min(rawCount, MAX_SYNC_TORNADOES));
+        List<TornadoSummary> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int id = buf.readVarInt();
             double x = buf.readDouble();

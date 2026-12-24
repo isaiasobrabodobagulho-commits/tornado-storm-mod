@@ -22,7 +22,7 @@ import net.minecraftforge.network.NetworkHooks;
 
 /**
  * Lightweight swirling block debris entity optimized for mobile GPUs/CPUs (Helio G99).
- * Orbits around its parent TornadoEntity in an ascending spiral, then gets flung outward.
+ * Orbits tightly around its parent TornadoEntity in an ascending spiral with smooth client lerpTo.
  */
 public class DebrisBlockEntity extends Entity {
 
@@ -47,6 +47,10 @@ public class DebrisBlockEntity extends Entity {
     private float spinRateX;
     private float spinRateY;
     private float spinRateZ;
+
+    // Smooth client position interpolation (eliminates 10Hz teleport stutter)
+    private int lerpSteps = 0;
+    private double lerpX, lerpY, lerpZ;
 
     public DebrisBlockEntity(EntityType<? extends DebrisBlockEntity> type, Level level) {
         super(type, level);
@@ -87,6 +91,14 @@ public class DebrisBlockEntity extends Entity {
     }
 
     @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+        this.lerpX = x;
+        this.lerpY = y;
+        this.lerpZ = z;
+        this.lerpSteps = Math.max(2, steps);
+    }
+
+    @Override
     public void tick() {
         super.tick();
 
@@ -98,6 +110,13 @@ public class DebrisBlockEntity extends Entity {
         this.spinZ += this.spinRateZ;
 
         if (this.level().isClientSide) {
+            if (this.lerpSteps > 0) {
+                double nx = this.getX() + (this.lerpX - this.getX()) / this.lerpSteps;
+                double ny = this.getY() + (this.lerpY - this.getY()) / this.lerpSteps;
+                double nz = this.getZ() + (this.lerpZ - this.getZ()) / this.lerpSteps;
+                this.lerpSteps--;
+                this.setPos(nx, ny, nz);
+            }
             return;
         }
 
@@ -113,9 +132,8 @@ public class DebrisBlockEntity extends Entity {
                 this.orbitAngle += this.angularSpeed;
                 this.orbitHeight += this.riseSpeed;
 
-                // Funnel widens with height, plus slight organic oscillation
-                float targetRadius = tornado.getFunnelRadiusAt(progress) * (0.95F + 0.35F * (float) Math.sin(this.tickCount * 0.15F));
-                this.orbitRadius += (targetRadius - this.orbitRadius) * 0.12F;
+                float targetRadius = tornado.getFunnelRadiusAt(progress) * (0.92F + 0.28F * (float) Math.sin(this.tickCount * 0.15F));
+                this.orbitRadius += (targetRadius - this.orbitRadius) * 0.14F;
 
                 double targetX = tornado.getX() + Math.cos(this.orbitAngle) * this.orbitRadius;
                 double targetY = tornado.getY() + this.orbitHeight;
@@ -146,10 +164,10 @@ public class DebrisBlockEntity extends Entity {
     private void releaseOutward() {
         this.released = true;
         this.noPhysics = false;
-        double flingSpeed = 0.55 + this.random.nextDouble() * 0.45;
-        double vx = -Math.sin(this.orbitAngle) * flingSpeed + Math.cos(this.orbitAngle) * 0.35;
-        double vz = Math.cos(this.orbitAngle) * flingSpeed + Math.sin(this.orbitAngle) * 0.35;
-        this.setDeltaMovement(vx, 0.15 + this.random.nextDouble() * 0.25, vz);
+        double flingSpeed = 0.48 + this.random.nextDouble() * 0.36;
+        double vx = -Math.sin(this.orbitAngle) * flingSpeed + Math.cos(this.orbitAngle) * 0.30;
+        double vz = Math.cos(this.orbitAngle) * flingSpeed + Math.sin(this.orbitAngle) * 0.30;
+        this.setDeltaMovement(vx, 0.12 + this.random.nextDouble() * 0.20, vz);
     }
 
     private void spawnBreakBurst() {
@@ -170,6 +188,11 @@ public class DebrisBlockEntity extends Entity {
         }
         this.released = tag.getBoolean("Released");
         this.maxLife = tag.contains("MaxLife") ? tag.getInt("MaxLife") : 80;
+        this.orbitAngle = tag.getFloat("OrbitAngle");
+        this.orbitRadius = tag.contains("OrbitRadius") ? tag.getFloat("OrbitRadius") : 2.0F;
+        this.orbitHeight = tag.getFloat("OrbitHeight");
+        this.angularSpeed = tag.contains("AngularSpeed") ? tag.getFloat("AngularSpeed") : 0.25F;
+        this.riseSpeed = tag.contains("RiseSpeed") ? tag.getFloat("RiseSpeed") : 0.18F;
     }
 
     @Override
@@ -177,6 +200,11 @@ public class DebrisBlockEntity extends Entity {
         tag.put("BlockState", NbtUtils.writeBlockState(this.getBlockState()));
         tag.putBoolean("Released", this.released);
         tag.putInt("MaxLife", this.maxLife);
+        tag.putFloat("OrbitAngle", this.orbitAngle);
+        tag.putFloat("OrbitRadius", this.orbitRadius);
+        tag.putFloat("OrbitHeight", this.orbitHeight);
+        tag.putFloat("AngularSpeed", this.angularSpeed);
+        tag.putFloat("RiseSpeed", this.riseSpeed);
     }
 
     @Override

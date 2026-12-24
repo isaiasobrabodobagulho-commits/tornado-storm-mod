@@ -22,20 +22,28 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
+import net.minecraft.world.entity.AreaEffectCloud;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Marker;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.world.ForgeChunkManager;
+import net.minecraftforge.entity.PartEntity;
+import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.network.NetworkHooks;
 
 import java.util.HashSet;
@@ -44,8 +52,8 @@ import java.util.Set;
 
 /**
  * Main Tornado Entity supporting Enhanced Fujita scales EF0 through EF5.
- * Acts as a live 3x3 Forge chunkloader while active so it continues moving and remains
- * visible from hundreds of blocks away.
+ * Includes smooth client interpolation (lerpTo), synced dissipation fade-out,
+ * throttled debris counting, mobGriefing compliance, and optional 3x3 Forge chunkloading.
  */
 public class TornadoEntity extends Entity {
 
@@ -59,11 +67,14 @@ public class TornadoEntity extends Entity {
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DISSIPATING =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> DISSIPATE_COUNTER =
+            SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> FLASH_TICKS =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
 
     private static final int FORMATION_TICKS = 60;   // 3 seconds smooth touchdown
-    private static final int DISSIPATION_TICKS = 70; // 3.5 seconds smooth fade-out
+    private static final int DISSIPATION_TICKS = 70; // 3.5 seconds smooth natural fade-out
+    private static final int FORCED_DISSIPATE_TICKS = 30;
 
     private final ServerBossEvent alertBar = new ServerBossEvent(
             Component.literal("Tornado"),
@@ -74,7 +85,14 @@ public class TornadoEntity extends Entity {
     private ChunkPos forcedCenterChunk = null;
     private float moveAngle;
     private float angleDrift;
-    private int dissipateCounter = 0;
+    private int serverAgeTicks = 0;
+    private float clientSmoothAge = -1.0F;
+    private int cachedNearbyDebris = 0;
+    private int debrisCountCooldown = 0;
+
+    // Smooth client position interpolation (fixes 10Hz teleport stutter)
+    private int lerpSteps = 0;
+    private double lerpX, lerpY, lerpZ;
 
     public TornadoEntity(EntityType<? extends TornadoEntity> type, Level level) {
         super(type, level);
@@ -111,10 +129,11 @@ public class TornadoEntity extends Entity {
     @Override
     protected void defineSynchedData() {
         this.entityData.define(SCALE_LEVEL, TornadoScale.EF2.level);
-        this.entityData.define(MAX_LIFETIME, 2400); // default 120 seconds
+        this.entityData.define(MAX_LIFETIME, 2400);
         this.entityData.define(AGE_TICKS, 0);
         this.entityData.define(STATIONARY, false);
         this.entityData.define(DISSIPATING, false);
+        this.entityData.define(DISSIPATE_COUNTER, 0);
         this.entityData.define(FLASH_TICKS, 0);
     }
 
@@ -135,7 +154,17 @@ public class TornadoEntity extends Entity {
     }
 
     public int getAgeTicks() {
-        return this.entityData.get(AGE_TICKS);
+        return this.level().isClientSide ? this.entityData.get(AGE_TICKS) : this.serverAgeTicks;
+    }
+
+    public float getSmoothAge(float partialTick) {
+        if (!this.level().isClientSide) {
+            return this.serverAgeTicks + partialTick;
+        }
+        if (this.clientSmoothAge < 0.0F) {
+            this.clientSmoothAge = this.entityData.get(AGE_TICKS);
+        }
+        return this.clientSmoothAge + partialTick;
     }
 
     public boolean isStationary() {
@@ -150,6 +179,10 @@ public class TornadoEntity extends Entity {
         return this.entityData.get(DISSIPATING);
     }
 
+    public int getDissipateCounter() {
+        return this.entityData.get(DISSIPATE_COUNTER);
+    }
+
     public int getFlashTicks() {
         return this.entityData.get(FLASH_TICKS);
     }
@@ -157,7 +190,7 @@ public class TornadoEntity extends Entity {
     public void startDissipating() {
         if (!this.isDissipating()) {
             this.entityData.set(DISSIPATING, true);
-            this.dissipateCounter = 0;
+            this.entityData.set(DISSIPATE_COUNTER, 0);
         }
     }
 
@@ -165,28 +198,35 @@ public class TornadoEntity extends Entity {
      * Smooth 0..1 intensity multiplier for touchdown formation and fade-out dissipation.
      */
     public float getVisualStrength(float partialTick) {
-        float age = getAgeTicks() + partialTick;
-        float formation = Mth.clamp(age / (float) FORMATION_TICKS, 0.05F, 1.0F);
+        float age = getSmoothAge(partialTick);
+        float formationT = Mth.clamp(age / (float) FORMATION_TICKS, 0.0F, 1.0F);
+        float formation = Mth.lerp(formationT * formationT * (3.0F - 2.0F * formationT), 0.08F, 1.0F);
+
         int maxLife = getMaxLifetime();
         float remaining = maxLife - age;
         float fade = remaining < DISSIPATION_TICKS
                 ? Mth.clamp(remaining / (float) DISSIPATION_TICKS, 0.0F, 1.0F)
                 : 1.0F;
         if (isDissipating()) {
-            float forcedFade = Mth.clamp(1.0F - (this.dissipateCounter + partialTick) / 30.0F, 0.0F, 1.0F);
+            float forcedFade = Mth.clamp(1.0F - (getDissipateCounter() + partialTick) / (float) FORCED_DISSIPATE_TICKS, 0.0F, 1.0F);
             fade = Math.min(fade, forcedFade);
         }
         return formation * fade;
     }
 
     /**
-     * Computes funnel radius at normalized height t in [0, 1].
+     * Computes funnel radius at normalized height t in [0, 1] using the unified TornadoScale profile.
      */
     public float getFunnelRadiusAt(float t) {
-        TornadoScale s = getScale();
-        // Curved exponential flare: tight lower funnel expanding gracefully into wall cloud
-        float curve = (float) Math.pow(Mth.clamp(t, 0.0F, 1.0F), 1.65);
-        return Mth.lerp(curve, s.baseRadius, s.topRadius);
+        return getScale().getFunnelRadiusAt(t);
+    }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+        this.lerpX = x;
+        this.lerpY = y;
+        this.lerpZ = z;
+        this.lerpSteps = Math.max(2, steps);
     }
 
     @Override
@@ -198,8 +238,11 @@ public class TornadoEntity extends Entity {
             return;
         }
 
-        int age = getAgeTicks() + 1;
-        this.entityData.set(AGE_TICKS, age);
+        this.serverAgeTicks++;
+        // Sync AGE_TICKS every 10 ticks (and first tick) instead of spamming every 2 ticks
+        if (this.serverAgeTicks == 1 || this.serverAgeTicks % 10 == 0) {
+            this.entityData.set(AGE_TICKS, this.serverAgeTicks);
+        }
 
         int flash = getFlashTicks();
         if (flash > 0) {
@@ -207,43 +250,41 @@ public class TornadoEntity extends Entity {
         }
 
         if (isDissipating()) {
-            this.dissipateCounter++;
-            if (this.dissipateCounter >= 30) {
+            int dc = getDissipateCounter() + 1;
+            this.entityData.set(DISSIPATE_COUNTER, dc);
+            if (dc >= FORCED_DISSIPATE_TICKS) {
                 this.discard();
                 return;
             }
-        } else if (age >= getMaxLifetime()) {
+        } else if (this.serverAgeTicks >= getMaxLifetime()) {
             this.discard();
             return;
         }
 
         float strength = getVisualStrength(0.0F);
 
-        // 1. Move smoothly across terrain
         if (!isStationary() && strength > 0.25F) {
             updateMovement();
         }
 
-        // 2. Pull entities in spiral vortex (every tick for smooth physics)
         if (strength > 0.2F) {
             pullNearbyEntities(strength);
         }
 
-        // 3. Rip blocks & spawn lightweight orbiting debris
-        if (TornadoPerformance.isGriefingEnabled() && strength > 0.45F && !isDissipating()) {
+        if (TornadoPerformance.isGriefingEnabled() && strength > 0.45F && !isDissipating()
+                && this.level().getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
+                && ForgeEventFactory.getMobGriefingEvent(this.level(), this)) {
             ripBlocksAndSpawnDebris(strength);
         }
 
-        // 4. Occasional storm lightning on EF2-EF5
         if (!isDissipating() && strength > 0.6F && this.level() instanceof ServerLevel serverLevel) {
             maybeStrikeLightning(serverLevel);
         }
 
-        // 5. Update weather alert bar & chunkloader tickets (every 10 ticks)
         if (this.level() instanceof ServerLevel serverLevel) {
             if (this.tickCount == 1 || this.tickCount % 10 == 0) {
                 updateChunkLoading(serverLevel);
-                updateAlertBar(serverLevel, age);
+                updateAlertBar(serverLevel, this.serverAgeTicks);
             }
         }
     }
@@ -258,7 +299,6 @@ public class TornadoEntity extends Entity {
             return;
         }
 
-        // Release old 3x3 chunks not in new 3x3, and force new 3x3 chunks
         ChunkPos oldCenter = this.forcedCenterChunk;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -311,8 +351,10 @@ public class TornadoEntity extends Entity {
             case EF5 -> BossEvent.BossBarColor.PURPLE;
         });
         float remaining = 1.0F - Mth.clamp((float) age / (float) Math.max(1, getMaxLifetime()), 0.0F, 1.0F);
-        this.alertBar.setProgress(isDissipating() ? Math.max(0.0F, 1.0F - this.dissipateCounter / 30.0F) : remaining);
-        this.alertBar.setDarkenScreen(scale.level >= 3);
+        this.alertBar.setProgress(isDissipating()
+                ? Math.max(0.0F, 1.0F - getDissipateCounter() / (float) FORCED_DISSIPATE_TICKS)
+                : remaining);
+        this.alertBar.setDarkenScreen(TornadoPerformance.isEffectsEnabled() && scale.level >= 3);
 
         double alertRange = 95.0 + scale.level * 36.0;
         double alertRangeSq = alertRange * alertRange;
@@ -371,7 +413,19 @@ public class TornadoEntity extends Entity {
         );
 
         List<Entity> targets = this.level().getEntities(this, area, entity -> {
-            if (entity instanceof TornadoEntity || entity instanceof DebrisBlockEntity) return false;
+            if (entity instanceof TornadoEntity
+                    || entity instanceof DebrisBlockEntity
+                    || entity instanceof HangingEntity
+                    || entity instanceof Marker
+                    || entity instanceof Display
+                    || entity instanceof AreaEffectCloud
+                    || entity instanceof LightningBolt
+                    || entity instanceof PartEntity<?>) {
+                return false;
+            }
+            if (entity.isPassenger()) {
+                return false;
+            }
             if (entity instanceof Player player) {
                 if (player.isSpectator()) return false;
                 if (player.isCreative() && player.getAbilities().flying) return false;
@@ -379,39 +433,43 @@ public class TornadoEntity extends Entity {
             return entity.isAlive();
         });
 
+        boolean markHurtThisTick = (this.tickCount % 2 == 0);
+
         for (Entity target : targets) {
             double relX = target.getX() - this.getX();
             double relZ = target.getZ() - this.getZ();
             double relY = target.getY() - this.getY();
             double horizDist = Math.hypot(relX, relZ);
 
-            if (horizDist > radius || horizDist < 0.05) {
+            if (horizDist > radius) {
                 continue;
             }
 
             float heightRatio = Mth.clamp((float) (relY / maxHeight), 0.0F, 1.0F);
             float coreRadius = getFunnelRadiusAt(heightRatio) * 0.85F;
 
-            // Smooth falloff from funnel edge to outer pullRadius
             double proximity = 1.0 - (horizDist / radius);
             double factor = proximity * proximity * strength;
-
-            // Lighter entities (items) get swept more easily
             double massMult = (target instanceof ItemEntity) ? 1.45 : (target instanceof LivingEntity ? 1.0 : 1.15);
 
-            double nx = relX / horizDist;
-            double nz = relZ / horizDist;
+            double nx;
+            double nz;
+            if (horizDist < 0.05) {
+                double ang = this.random.nextDouble() * Mth.TWO_PI;
+                nx = Math.cos(ang);
+                nz = Math.sin(ang);
+            } else {
+                nx = relX / horizDist;
+                nz = relZ / horizDist;
+            }
 
-            // Tangent vector (counter-clockwise swirl)
             double tx = -nz;
             double tz = nx;
 
-            // Pull inward if outside core, gently push outward if deep inside eye so entities orbit around funnel
             double radialDir = horizDist > coreRadius ? -1.0 : 0.45;
             double radialForce = scale.pullStrength * factor * massMult * radialDir;
             double swirlForce = scale.swirlStrength * factor * massMult;
 
-            // Strong vertical lift near the funnel wall, tapering near top so players aren't shot into space
             double liftFactor = Math.max(0.0, 1.0 - Math.abs(horizDist - coreRadius) / Math.max(4.0, radius * 0.65));
             double ceilingDamp = relY > maxHeight * 0.72 ? -0.04 : 1.0;
             double liftForce = scale.liftStrength * liftFactor * strength * massMult * ceilingDamp;
@@ -422,9 +480,10 @@ public class TornadoEntity extends Entity {
             double vz = Mth.clamp(current.z + nz * radialForce + tz * swirlForce, -1.75, 1.75);
 
             target.setDeltaMovement(vx, vy, vz);
-            target.hurtMarked = true;
+            if (markHurtThisTick || target instanceof Player) {
+                target.hurtMarked = true;
+            }
 
-            // Reduce fatal instant fall damage slightly on EF0/EF1 while allowing thrilling throws on EF2-EF5
             if (scale.level <= 1 && target.fallDistance > 4.0F) {
                 target.fallDistance = 4.0F;
             }
@@ -435,56 +494,61 @@ public class TornadoEntity extends Entity {
         TornadoScale scale = getScale();
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
 
-        // Throttle block checks slightly on LOW quality for Helio G99 max FPS
         if (quality == TornadoPerformance.Quality.LOW && (this.tickCount % 2 != 0)) {
             return;
         }
 
         int maxDebris = Math.min(scale.idealDebrisCount, quality.maxDebrisPerTornado);
-        int activeDebris = countNearbyDebris(scale.topRadius + 14.0);
+        // Refresh debris count every 10 ticks instead of scanning 36 chunks every single tick
+        if (this.debrisCountCooldown <= 0) {
+            this.cachedNearbyDebris = countNearbyDebris(scale.topRadius + 14.0);
+            this.debrisCountCooldown = 10;
+        } else {
+            this.debrisCountCooldown--;
+        }
 
         int attempts = Math.max(1, scale.blocksPerTick);
         double ripRadius = Math.max(2.0, scale.baseRadius * 1.45 * strength);
 
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
+        int baseBlockY = Mth.floor(this.getY());
         for (int i = 0; i < attempts; i++) {
             double angle = this.random.nextDouble() * Mth.TWO_PI;
             double dist = Math.sqrt(this.random.nextDouble()) * ripRadius;
             int bx = Mth.floor(this.getX() + Math.cos(angle) * dist);
             int bz = Mth.floor(this.getZ() + Math.sin(angle) * dist);
 
+            // Check chunk loaded BEFORE querying heightmap to prevent sync chunk loads at borders
+            mutablePos.set(bx, baseBlockY, bz);
+            if (!this.level().isLoaded(mutablePos)) {
+                continue;
+            }
+
             int topY = this.level().getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 1;
-            int minY = Mth.floor(this.getY()) - 1;
-            int maxY = Math.min(topY, Mth.floor(this.getY()) + 10 + scale.level * 3);
+            int minY = baseBlockY - 1;
+            int maxY = Math.min(topY, baseBlockY + 10 + scale.level * 3);
             if (maxY < minY) {
                 continue;
             }
 
-            // Pick a block from upper exposed layers first
             int by = maxY - this.random.nextInt(Math.min(5, Math.max(1, maxY - minY + 1)));
             mutablePos.set(bx, by, bz);
-
-            if (!this.level().isLoaded(mutablePos)) {
-                continue;
-            }
 
             BlockState state = this.level().getBlockState(mutablePos);
             if (!canRipBlock(state, mutablePos, scale)) {
                 continue;
             }
 
-            // Remove block cleanly without dropping hundreds of laggy item entities
             this.level().setBlock(mutablePos, Blocks.AIR.defaultBlockState(), 3);
 
-            // Turn a portion of ripped blocks into lightweight swirling 3D debris
-            if (activeDebris < maxDebris && this.random.nextFloat() < 0.42F) {
+            if (this.cachedNearbyDebris < maxDebris && this.random.nextFloat() < 0.42F) {
                 DebrisBlockEntity debris = DebrisBlockEntity.create(
                         this.level(), this, state,
                         bx + 0.5, by + 0.5, bz + 0.5,
                         (float) Math.max(1.2, dist)
                 );
                 this.level().addFreshEntity(debris);
-                activeDebris++;
+                this.cachedNearbyDebris++;
             }
         }
     }
@@ -500,8 +564,8 @@ public class TornadoEntity extends Entity {
                 || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.REINFORCED_DEEPSLATE)) {
             return false;
         }
-        // Avoid breaking chests/containers with tile entities so players don't lose inventories silently unless EF5
-        if (state.hasBlockEntity() && scale.level < 5) {
+        // Never break BlockEntities (chests, spawners, etc.) so containers never explode into hundreds of laggy items
+        if (state.hasBlockEntity()) {
             return false;
         }
         float destroySpeed = state.getDestroySpeed(this.level(), pos);
@@ -533,7 +597,6 @@ public class TornadoEntity extends Entity {
             LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(serverLevel);
             if (bolt != null) {
                 bolt.moveTo(lx, ly, lz);
-                // Visual-only prevents wild fire spread that kills FPS on mobile GPUs
                 bolt.setVisualOnly(true);
                 serverLevel.addFreshEntity(bolt);
                 this.entityData.set(FLASH_TICKS, 6);
@@ -542,72 +605,66 @@ public class TornadoEntity extends Entity {
     }
 
     private void clientTick() {
+        // Smooth client position interpolation between server packets
+        if (this.lerpSteps > 0) {
+            double nx = this.getX() + (this.lerpX - this.getX()) / this.lerpSteps;
+            double ny = this.getY() + (this.lerpY - this.getY()) / this.lerpSteps;
+            double nz = this.getZ() + (this.lerpZ - this.getZ()) / this.lerpSteps;
+            this.lerpSteps--;
+            this.setPos(nx, ny, nz);
+        }
+
+        int syncedAge = this.entityData.get(AGE_TICKS);
+        if (this.clientSmoothAge < 0.0F || Math.abs(this.clientSmoothAge - syncedAge) > 12.0F) {
+            this.clientSmoothAge = syncedAge;
+        } else {
+            this.clientSmoothAge += 1.0F;
+        }
+
+        if (!TornadoPerformance.isEffectsEnabled()) {
+            return;
+        }
+
         float strength = getVisualStrength(0.0F);
         if (strength <= 0.08F) return;
 
         TornadoScale scale = getScale();
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
 
-        // 1. Swirling ground dust particles matching the exact block under the tornado!
+        // Swirling ground terrain dust particles rising tightly around the funnel foot
+        // (Zero floating campfire/large smoke blobs!)
         BlockPos groundPos = BlockPos.containing(this.getX(), this.getY() - 0.5, this.getZ());
         BlockState groundState = this.level().getBlockState(groundPos);
-        if (groundState.isAir()) {
+        if (groundState.isAir()
+                || !groundState.getFluidState().isEmpty()
+                || groundState.getRenderShape() != RenderShape.MODEL) {
             groundState = Blocks.DIRT.defaultBlockState();
         }
 
-        int dustCount = quality.particleMultiplier + (scale.level >= 3 ? 1 : 0);
+        int dustCount = quality.particleMultiplier + (scale.level >= 3 ? 2 : 0);
         for (int i = 0; i < dustCount; i++) {
             double angle = this.random.nextDouble() * Mth.TWO_PI;
-            double r = scale.baseRadius * (0.65 + this.random.nextDouble() * 1.15) * strength;
+            double r = scale.baseRadius * (0.55 + this.random.nextDouble() * 1.15) * strength;
             double px = this.getX() + Math.cos(angle) * r;
-            double py = this.getY() + 0.3 + this.random.nextDouble() * (2.5 + scale.level * 0.8);
+            double py = this.getY() + 0.25 + this.random.nextDouble() * (2.6 + scale.level * 0.9);
             double pz = this.getZ() + Math.sin(angle) * r;
 
-            double swirlSpeed = 0.22 + scale.level * 0.08;
+            double swirlSpeed = 0.24 + scale.level * 0.08;
             double vx = -Math.sin(angle) * swirlSpeed;
             double vz = Math.cos(angle) * swirlSpeed;
-            double vy = 0.14 + this.random.nextDouble() * 0.18;
+            double vy = 0.16 + this.random.nextDouble() * 0.20;
 
             this.level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy, vz);
         }
 
-        // 2. Soft mist / cloud puffs ascending around the funnel (lightweight, great depth!)
-        if (this.tickCount % (quality == TornadoPerformance.Quality.LOW ? 3 : 2) == 0) {
-            int cloudPuffs = Math.max(1, quality.particleMultiplier / 2);
-            for (int i = 0; i < cloudPuffs; i++) {
-                float hNorm = this.random.nextFloat() * 0.85F;
-                double angle = this.random.nextDouble() * Mth.TWO_PI;
-                double r = getFunnelRadiusAt(hNorm) * (1.05 + this.random.nextDouble() * 0.35) * strength;
-                double px = this.getX() + Math.cos(angle) * r;
-                double py = this.getY() + hNorm * scale.height * strength;
-                double pz = this.getZ() + Math.sin(angle) * r;
-
-                double vx = -Math.sin(angle) * (0.18 + scale.level * 0.06);
-                double vz = Math.cos(angle) * (0.18 + scale.level * 0.06);
-                double vy = 0.08 + this.random.nextDouble() * 0.08;
-
-                this.level().addParticle(
-                        scale.level >= 3 ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                        px, py, pz, vx * 0.55, vy * 0.6, vz * 0.55
-                );
-            }
-        }
-
-        // 3. Atmospheric roaring wind & rumble sound (client-local, gentle interval)
-        if (this.tickCount % 18 == 0) {
-            float vol = (0.75F + scale.level * 0.35F) * strength;
+        // Deep low-frequency storm rumble at vortex base (wind howl is handled cleanly by TornadoAtmosphereEvents)
+        if (scale.level >= 2 && this.tickCount % 32 == 0) {
+            float vol = (0.45F + scale.level * 0.16F) * strength;
             this.level().playLocalSound(
-                    this.getX(), this.getY() + 6.0, this.getZ(),
-                    SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER,
-                    vol, scale.soundPitch * 0.65F, false
+                    this.getX(), this.getY() + 8.0, this.getZ(),
+                    SoundEvents.ENDER_DRAGON_FLAP, SoundSource.WEATHER,
+                    vol, Mth.clamp(0.42F + (5 - scale.level) * 0.04F, 0.38F, 0.65F), false
             );
-            if (scale.level >= 2 && this.tickCount % 36 == 0) {
-                this.level().playLocalSound(
-                        this.getX(), this.getY() + 10.0, this.getZ(),
-                        SoundEvents.ENDER_DRAGON_FLAP, SoundSource.WEATHER,
-                        vol * 0.45F, 0.48F, false
-                );
-            }
         }
     }
 
@@ -620,19 +677,30 @@ public class TornadoEntity extends Entity {
             setMaxLifetime(tag.getInt("MaxLifetime"));
         }
         if (tag.contains("AgeTicks")) {
-            this.entityData.set(AGE_TICKS, tag.getInt("AgeTicks"));
+            this.serverAgeTicks = tag.getInt("AgeTicks");
+            this.entityData.set(AGE_TICKS, this.serverAgeTicks);
         }
         setStationary(tag.getBoolean("Stationary"));
         this.moveAngle = tag.getFloat("MoveAngle");
+        if (tag.contains("AngleDrift")) {
+            this.angleDrift = tag.getFloat("AngleDrift");
+        }
+        if (tag.getBoolean("Dissipating")) {
+            this.entityData.set(DISSIPATING, true);
+            this.entityData.set(DISSIPATE_COUNTER, tag.getInt("DissipateCounter"));
+        }
     }
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putInt("Scale", getScale().level);
         tag.putInt("MaxLifetime", getMaxLifetime());
-        tag.putInt("AgeTicks", getAgeTicks());
+        tag.putInt("AgeTicks", this.serverAgeTicks);
         tag.putBoolean("Stationary", isStationary());
         tag.putFloat("MoveAngle", this.moveAngle);
+        tag.putFloat("AngleDrift", this.angleDrift);
+        tag.putBoolean("Dissipating", isDissipating());
+        tag.putInt("DissipateCounter", getDissipateCounter());
     }
 
     @Override
@@ -643,16 +711,17 @@ public class TornadoEntity extends Entity {
     @Override
     public AABB getBoundingBoxForCulling() {
         TornadoScale s = getScale();
-        double r = Math.max(s.wallCloudRadius, s.topRadius) + 12.0;
+        double r = Math.max(s.wallCloudRadius, s.topRadius) + 16.0;
         return new AABB(
                 this.getX() - r, this.getY() - 8.0, this.getZ() - r,
-                this.getX() + r, this.getY() + s.height + 24.0, this.getZ() + r
+                this.getX() + r, this.getY() + s.height + 32.0, this.getZ() + r
         );
     }
 
     @Override
     public boolean shouldRenderAtSqrDistance(double distance) {
-        return distance < 256.0 * 256.0;
+        // Rendered via TornadoSkyRenderer unified pipeline; keep EntityRenderer disabled
+        return false;
     }
 
     @Override
