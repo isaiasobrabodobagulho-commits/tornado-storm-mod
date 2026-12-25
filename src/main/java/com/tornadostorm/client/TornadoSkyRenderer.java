@@ -57,14 +57,16 @@ public final class TornadoSkyRenderer {
 
     private static final ResourceLocation CLOUDS_ATLAS_TEX =
             new ResourceLocation(TornadoStormMod.MOD_ID, "textures/entity/clouds_atlas.png");
+    private static final ResourceLocation SUPERCELL_CANOPY_TEX =
+            new ResourceLocation(TornadoStormMod.MOD_ID, "textures/entity/supercell_canopy.png");
 
     private static final double MAX_LONG_RANGE_DIST = 580.0;
 
-    // 2x2 atlas UV quadrants with safe 4px transparent inset (zero bilinear bleed)
-    private static final float[] ATLAS_U0 = {0.008F, 0.508F, 0.008F, 0.508F};
-    private static final float[] ATLAS_U1 = {0.492F, 0.992F, 0.492F, 0.992F};
-    private static final float[] ATLAS_V0 = {0.008F, 0.008F, 0.508F, 0.508F};
-    private static final float[] ATLAS_V1 = {0.492F, 0.492F, 0.992F, 0.992F};
+    // 2x2 atlas UV quadrants with safe 8px transparent inset (zero bilinear bleed or straight sprite edges)
+    private static final float[] ATLAS_U0 = {0.016F, 0.516F, 0.016F, 0.516F};
+    private static final float[] ATLAS_U1 = {0.484F, 0.984F, 0.484F, 0.984F};
+    private static final float[] ATLAS_V0 = {0.016F, 0.016F, 0.516F, 0.516F};
+    private static final float[] ATLAS_V1 = {0.484F, 0.484F, 0.984F, 0.984F};
     private static final int QUAD_DUST = 3;
 
     // Precomputed deterministic RNG tables (ZERO Math.sin seed hashes per frame!)
@@ -74,18 +76,27 @@ public final class TornadoSkyRenderer {
     private static final float[] SEED_C = new float[SEED_COUNT];
     private static final float[] SEED_D = new float[SEED_COUNT];
 
-    // Supercell radii per EF scale (calibrated to fit cleanly within far clip without overdraw)
-    private static final float[] SUPERCELL_RADII = {30.0F, 48.0F, 76.0F, 110.0F, 148.0F, 185.0F};
+    // Colossal real-scale supercell radii per EF scale (up to 690 blocks across on EF5!)
+    private static final float[] SUPERCELL_RADII = {62.0F, 98.0F, 148.0F, 210.0F, 275.0F, 345.0F};
 
-    // Supercell tier templates (static -> zero per-frame array allocations)
-    private static final float[] TIER_R_MIN  = {0.04F, 0.18F, 0.38F, 0.62F, 0.14F};
-    private static final float[] TIER_R_MAX  = {0.25F, 0.48F, 0.72F, 1.00F, 0.70F};
-    private static final float[] TIER_Y_LOW  = {-11.0F, -2.5F,  6.5F, 14.0F, 22.0F};
-    private static final float[] TIER_Y_HIGH = {  1.5F,  7.5F, 16.5F, 25.0F, 44.0F};
-    private static final float[] TIER_SPIN   = { 2.10F,  1.35F, 0.88F, 0.50F, 0.36F};
-    private static final float[] TIER_SHADE  = { 0.62F,  0.74F, 0.96F, 0.80F, 1.22F};
-    private static final float[] TIER_SIZE   = { 0.82F,  1.02F, 1.18F, 1.32F, 1.38F};
-    private static final int[]   TIER_COUNTS = { 16,     24,    30,    34,    24   };
+    // Continuous 10-ring sculpted solid supercell canopy profile (ZERO sky gaps!)
+    private static final float[] CANOPY_R = {0.00F, 0.09F, 0.19F, 0.31F, 0.45F, 0.59F, 0.73F, 0.85F, 0.95F, 1.04F};
+    private static final float[] CANOPY_Y_BASE = {-4.5F, -5.0F, -2.5F, 3.0F, 9.5F, 15.5F, 21.0F, 25.5F, 29.0F, 32.0F};
+    private static final float[] CANOPY_Y_CROWN = {40.0F, 42.0F, 41.0F, 38.5F, 35.0F, 32.0F, 30.0F, 29.0F, 29.5F, 31.0F};
+    private static final float[] CANOPY_ALPHA_BASE = {0.99F, 0.99F, 0.99F, 0.99F, 0.98F, 0.96F, 0.90F, 0.72F, 0.34F, 0.00F};
+    private static final float[] CANOPY_ALPHA_CROWN = {0.96F, 0.96F, 0.95F, 0.92F, 0.86F, 0.76F, 0.58F, 0.34F, 0.12F, 0.00F};
+    private static final float[] CANOPY_SHADE_BASE = {0.45F, 0.50F, 0.62F, 0.90F, 0.68F, 0.96F, 0.76F, 0.98F, 1.04F, 1.08F};
+    private static final float[] CANOPY_SHADE_CROWN = {1.22F, 1.20F, 1.15F, 1.08F, 1.02F, 0.98F, 0.96F, 0.98F, 1.02F, 1.06F};
+
+    // Supercell relief puff tier templates (hug wall cloud, shelf edges, and anvil billows over the solid canopy)
+    private static final float[] TIER_R_MIN  = {0.03F, 0.16F, 0.36F, 0.60F, 0.12F};
+    private static final float[] TIER_R_MAX  = {0.22F, 0.44F, 0.70F, 0.98F, 0.66F};
+    private static final float[] TIER_Y_LOW  = {-6.0F,  1.5F,  9.5F, 17.5F, 27.0F};
+    private static final float[] TIER_Y_HIGH = { 4.5F, 11.5F, 20.5F, 29.5F, 48.0F};
+    private static final float[] TIER_SPIN   = { 1.85F,  1.20F, 0.78F, 0.44F, 0.32F};
+    private static final float[] TIER_SHADE  = { 0.56F,  0.74F, 0.98F, 0.84F, 1.24F};
+    private static final float[] TIER_SIZE   = { 0.86F,  1.08F, 1.24F, 1.38F, 1.44F};
+    private static final int[]   TIER_COUNTS = { 16,     22,    28,    32,    22   };
 
     // Ambient sky cloud cluster offsets (horizontal irregular cumulus banks — NOT vertical pancake stacks!)
     private static final float[] SKY_OX = {  0.00F, -0.78F,  0.74F, -0.34F,  0.38F,  0.08F };
@@ -298,6 +309,7 @@ public final class TornadoSkyRenderer {
         float terrainFogEnd = Math.max(48.0F, prevFogEnd);
 
         RenderType atlasType = ModRenderTypes.volumetricCloud(CLOUDS_ATLAS_TEX);
+        RenderType canopyType = ModRenderTypes.volumetricCloud(SUPERCELL_CANOPY_TEX);
         RenderType funnelType = ModRenderTypes.volumetricFunnelCulled(TornadoRenderer.FUNNEL_TEX);
         RenderType lightningType = ModRenderTypes.lightningAdditive();
 
@@ -311,11 +323,11 @@ public final class TornadoSkyRenderer {
                 TornadoScale scale = rt.scale;
                 float supercellMaxR = SUPERCELL_RADII[scale.level];
 
-                // Frustum culling with generous bounds around supercell & height
-                double cullR = supercellMaxR + 36.0;
+                // Frustum culling with generous bounds around colossal supercell & height
+                double cullR = supercellMaxR + 64.0;
                 AABB worldBounds = new AABB(
-                        rt.worldX - cullR, rt.worldY - 12.0, rt.worldZ - cullR,
-                        rt.worldX + cullR, rt.worldY + scale.height + 64.0, rt.worldZ + cullR
+                        rt.worldX - cullR, rt.worldY - 14.0, rt.worldZ - cullR,
+                        rt.worldX + cullR, rt.worldY + scale.height + 86.0, rt.worldZ + cullR
                 );
                 if (!frustum.isVisible(worldBounds)) {
                     continue;
@@ -329,25 +341,23 @@ public final class TornadoSkyRenderer {
                     continue;
                 }
 
-                // Project distant tornadoes cleanly inside farClip so back of EF4-EF5 supercells NEVER clips!
+                // Keep nearby tornadoes at 1:1 world scale; only compress very distant tornadoes
+                // beyond farClip * 0.62 (canopy vertices clamp individually so colossal supercells NEVER clip!)
                 float projScale = 1.0F;
                 double drawX = rt.relX;
                 double drawY = rt.relY;
                 double drawZ = rt.relZ;
-                float safeTriggerDist = farClip * 0.54F;
+                float safeTriggerDist = farClip * 0.62F;
                 if (rt.dist3D > safeTriggerDist) {
-                    float maxCombined = farClip * 0.90F;
-                    float neededScale = (float) (maxCombined / (rt.dist3D + supercellMaxR));
-                    float distCapScale = (float) ((farClip * 0.68F) / rt.dist3D);
-                    projScale = Math.min(1.0F, Math.min(neededScale, distCapScale));
+                    projScale = (float) ((farClip * 0.66F) / rt.dist3D);
                     drawX *= projScale;
                     drawY *= projScale;
                     drawZ *= projScale;
                 }
 
                 // Progressive atmospheric aerial perspective (distant tornadoes soften naturally into horizon fog)
-                float hazeStart = Math.min(80.0F, terrainFogEnd * 0.62F);
-                float hazeEnd = Math.max(hazeStart + 185.0F, 420.0F);
+                float hazeStart = Math.min(85.0F, terrainFogEnd * 0.65F);
+                float hazeEnd = Math.max(hazeStart + 195.0F, 430.0F);
                 float aerialHaze = smoothstep(hazeStart, hazeEnd, (float) rt.dist3D) * 0.72F;
 
                 // Horizon grounding fade when tornado base is beyond visible terrain cutoff
@@ -374,9 +384,9 @@ public final class TornadoSkyRenderer {
                 BACK_PUFFS.clear();
                 FRONT_PUFFS.clear();
 
-                // 1. Collect sculpted volumetric supercell + wall cloud puffs (with localized bolt glow!)
+                // 1. Collect relief cumulus & wall cloud puffs hugging the colossal solid canopy
                 collectSupercellPuffs(
-                        scale, (float) drawX, (float) drawY, (float) drawZ, projScale,
+                        scale, (float) drawX, (float) drawY, (float) drawZ, projScale, farClip,
                         axDirX, axDirZ, rt.animTime, strength,
                         activeBoltCount, fogR, fogG, fogB, aerialHaze
                 );
@@ -395,7 +405,15 @@ public final class TornadoSkyRenderer {
                         flashBoost, fogR, fogG, fogB, aerialHaze, baseHorizonFade
                 );
 
-                // === PASS A: Back half of wall cloud, supercell, condensation veil & ground dust ===
+                // === PASS 0: Continuous Solid Colossal Supercell Canopy (ZERO blue sky gaps!) ===
+                renderSolidSupercellCanopy(
+                        poseStack, bufferSource, canopyType, scale,
+                        (float) drawX, (float) drawY, (float) drawZ, projScale, farClip,
+                        rt.animTime, strength, activeBoltCount, fogR, fogG, fogB, aerialHaze
+                );
+                bufferSource.endBatch(canopyType);
+
+                // === PASS A: Back half of wall cloud, supercell relief puffs, condensation veil & ground dust ===
                 if (!BACK_PUFFS.isEmpty()) {
                     BACK_PUFFS.sort(BACK_TO_FRONT);
                     drawPuffList(poseStack, bufferSource, atlasType, BACK_PUFFS, rx, ry, rz, ux, uy, uz);
@@ -418,7 +436,6 @@ public final class TornadoSkyRenderer {
                 bufferSource.endBatch(funnelType);
 
                 // === PASS C: Front half of wall cloud collar, spiral condensation puffs & ground dust ===
-                // Naturally embraces the flaring funnel top and churning base in true 3D!
                 if (!FRONT_PUFFS.isEmpty()) {
                     FRONT_PUFFS.sort(BACK_TO_FRONT);
                     drawPuffList(poseStack, bufferSource, atlasType, FRONT_PUFFS, rx, ry, rz, ux, uy, uz);
@@ -754,50 +771,241 @@ public final class TornadoSkyRenderer {
     }
 
     /**
-     * Collects sculpted, volumetric supercell & wall cloud puffs with organic spiral structure,
-     * 3 varied asymmetric cloud textures, per-puff roll rotation, natural EF0-EF5 color grading,
-     * localized lightning illumination, and aerial perspective blending.
+     * Renders a continuous, 100% SOLID sculpted 3D supercell storm canopy (underside wall cloud +
+     * striated shelf + upper cumulonimbus anvil crown). Eliminates ALL blue-sky gaps through the
+     * supercell from every angle (underneath, side, and far horizon) while remaining ultra-fast on mobile.
+     */
+    private static void renderSolidSupercellCanopy(PoseStack poseStack, MultiBufferSource bufferSource,
+                                                   RenderType canopyType, TornadoScale scale,
+                                                   float centerX, float centerY, float centerZ,
+                                                   float projScale, float farClip,
+                                                   float animTime, float strength, int activeBoltCount,
+                                                   float fogR, float fogG, float fogB, float aerialHaze) {
+        TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
+        int segs = switch (quality) {
+            case LOW -> 20;
+            case MEDIUM -> 28;
+            case HIGH -> 36;
+        };
+
+        float maxRadius = SUPERCELL_RADII[scale.level] * (0.48F + 0.52F * strength) * projScale;
+        float topY = scale.height * projScale;
+        float yScale = (0.78F + scale.level * 0.14F) * projScale;
+        float spin = animTime * (0.0018F + scale.level * 0.0007F);
+        float maxSafeDist = farClip * 0.86F;
+
+        float darkCore = switch (scale.level) {
+            case 0 -> 0.86F;
+            case 1 -> 0.76F;
+            case 2 -> 0.62F;
+            case 3 -> 0.50F;
+            case 4 -> 0.40F;
+            default -> 0.33F;
+        };
+        float baseR = Mth.clamp(darkCore * 0.92F, 0.20F, 0.96F);
+        float baseG = Mth.clamp(darkCore * 0.96F, 0.22F, 0.98F);
+        float baseB = Mth.clamp(darkCore * 1.04F, 0.26F, 1.00F);
+
+        float glowRadSq = (68.0F + scale.level * 18.0F) * projScale;
+        glowRadSq *= glowRadSq;
+
+        float offX = TornadoRenderer.getFunnelOffsetX(scale, 0.90F, animTime) * projScale;
+        float offZ = TornadoRenderer.getFunnelOffsetZ(scale, 0.90F, animTime) * projScale;
+
+        VertexConsumer consumer = bufferSource.getBuffer(canopyType);
+        poseStack.pushPose();
+        PoseStack.Pose pose = poseStack.last();
+        Matrix4f mat = pose.pose();
+        Matrix3f normalMat = pose.normal();
+
+        // Layer 0: Towering Cumulonimbus Anvil Crown (upper dome for massive side/horizon thickness!)
+        // Layer 1: Solid Storm Underside Canopy + Lowered Wall Cloud + Sculpted Shelf (ZERO sky holes!)
+        int startLayer = scale.level >= 1 ? 0 : 1;
+        for (int layer = startLayer; layer <= 1; layer++) {
+            boolean isCrown = (layer == 0);
+            float[] yArr = isCrown ? CANOPY_Y_CROWN : CANOPY_Y_BASE;
+            float[] aArr = isCrown ? CANOPY_ALPHA_CROWN : CANOPY_ALPHA_BASE;
+            float[] shArr = isCrown ? CANOPY_SHADE_CROWN : CANOPY_SHADE_BASE;
+            float layerSpin = isCrown ? spin * 0.55F : spin;
+
+            for (int ring = 0; ring < CANOPY_R.length - 1; ring++) {
+                float rF0 = CANOPY_R[ring];
+                float rF1 = CANOPY_R[ring + 1];
+
+                float y0 = topY + yArr[ring] * yScale;
+                float y1 = topY + yArr[ring + 1] * yScale;
+
+                float a0 = Mth.clamp(aArr[ring] * strength, 0.0F, 0.99F);
+                float a1 = Mth.clamp(aArr[ring + 1] * strength, 0.0F, 0.99F);
+                if (a0 <= 0.005F && a1 <= 0.005F) continue;
+
+                // Blend funnel sway offset smoothly from center (100%) to outer shelf (0%)
+                float sway0 = Math.max(0.0F, 1.0F - rF0 * 2.5F);
+                float sway1 = Math.max(0.0F, 1.0F - rF1 * 2.5F);
+
+                float v0 = Mth.clamp(rF0 / 1.04F, 0.0F, 0.99F);
+                float v1 = Mth.clamp(rF1 / 1.04F, 0.0F, 0.99F);
+
+                float haze0 = Mth.clamp(aerialHaze * (isCrown ? 0.80F : 0.92F), 0.0F, 0.78F);
+                float haze1 = Mth.clamp(aerialHaze * (isCrown ? 0.80F : 0.92F), 0.0F, 0.78F);
+
+                for (int seg = 0; seg < segs; seg++) {
+                    float u0 = (float) seg / (float) segs;
+                    float u1 = (float) (seg + 1) / (float) segs;
+
+                    float ang0 = u0 * Mth.TWO_PI + layerSpin;
+                    float ang1 = u1 * Mth.TWO_PI + layerSpin;
+                    float c0 = Mth.cos(ang0), s0 = Mth.sin(ang0);
+                    float c1 = Mth.cos(ang1), s1 = Mth.sin(ang1);
+
+                    // Organic irregular cloud contour so the colossal perimeter is NEVER a sterile circle
+                    float cont0 = 1.0F
+                            + 0.09F * Mth.sin(ang0 * 2.0F + 0.7F)
+                            + 0.07F * Mth.cos(ang0 * 3.0F - 1.1F)
+                            + 0.04F * Mth.sin(ang0 * 5.0F + 2.3F);
+                    float cont1 = 1.0F
+                            + 0.09F * Mth.sin(ang1 * 2.0F + 0.7F)
+                            + 0.07F * Mth.cos(ang1 * 3.0F - 1.1F)
+                            + 0.04F * Mth.sin(ang1 * 5.0F + 2.3F);
+
+                    float rad00 = rF0 * maxRadius * cont0;
+                    float rad01 = rF0 * maxRadius * cont1;
+                    float rad10 = rF1 * maxRadius * cont0;
+                    float rad11 = rF1 * maxRadius * cont1;
+
+                    // Subtle 3D cloud shelf undulation around the circumference (zero at center pole r=0 -> watertight!)
+                    float wave0 = Mth.sin(ang0 * 3.0F + rF0 * 7.0F) * 2.2F * yScale * rF0;
+                    float wave1 = Mth.sin(ang1 * 3.0F + rF0 * 7.0F) * 2.2F * yScale * rF0;
+                    float wave2 = Mth.sin(ang1 * 3.0F + rF1 * 7.0F) * 2.2F * yScale * rF1;
+                    float wave3 = Mth.sin(ang0 * 3.0F + rF1 * 7.0F) * 2.2F * yScale * rF1;
+
+                    float x00 = centerX + offX * sway0 + c0 * rad00;
+                    float y00 = centerY + y0 + wave0;
+                    float z00 = centerZ + offZ * sway0 + s0 * rad00;
+
+                    float x01 = centerX + offX * sway0 + c1 * rad01;
+                    float y01 = centerY + y0 + wave1;
+                    float z01 = centerZ + offZ * sway0 + s1 * rad01;
+
+                    float x11 = centerX + offX * sway1 + c1 * rad11;
+                    float y11 = centerY + y1 + wave2;
+                    float z11 = centerZ + offZ * sway1 + s1 * rad11;
+
+                    float x10 = centerX + offX * sway1 + c0 * rad10;
+                    float y10 = centerY + y1 + wave3;
+                    float z10 = centerZ + offZ * sway1 + s0 * rad10;
+
+                    float side0 = 0.86F + 0.20F * (c0 * 0.68F + s0 * 0.73F);
+                    float side1 = 0.86F + 0.20F * (c1 * 0.68F + s1 * 0.73F);
+
+                    float glow00 = computeBoltGlow(x00, y00, z00, activeBoltCount, glowRadSq);
+                    float glow01 = computeBoltGlow(x01, y01, z01, activeBoltCount, glowRadSq);
+                    float glow11 = computeBoltGlow(x11, y11, z11, activeBoltCount, glowRadSq);
+                    float glow10 = computeBoltGlow(x10, y10, z10, activeBoltCount, glowRadSq);
+
+                    emitProjectedCanopyVertex(consumer, mat, normalMat, x00, y00, z00, maxSafeDist,
+                            baseR * shArr[ring] * side0 + glow00 * 0.62F,
+                            baseG * shArr[ring] * side0 + glow00 * 0.74F,
+                            baseB * shArr[ring] * side0 + glow00 * 0.96F,
+                            a0, fogR, fogG, fogB, haze0, u0 * 2.0F, v0);
+                    emitProjectedCanopyVertex(consumer, mat, normalMat, x01, y01, z01, maxSafeDist,
+                            baseR * shArr[ring] * side1 + glow01 * 0.62F,
+                            baseG * shArr[ring] * side1 + glow01 * 0.74F,
+                            baseB * shArr[ring] * side1 + glow01 * 0.96F,
+                            a0, fogR, fogG, fogB, haze0, u1 * 2.0F, v0);
+                    emitProjectedCanopyVertex(consumer, mat, normalMat, x11, y11, z11, maxSafeDist,
+                            baseR * shArr[ring + 1] * side1 + glow11 * 0.62F,
+                            baseG * shArr[ring + 1] * side1 + glow11 * 0.74F,
+                            baseB * shArr[ring + 1] * side1 + glow11 * 0.96F,
+                            a1, fogR, fogG, fogB, haze1, u1 * 2.0F, v1);
+                    emitProjectedCanopyVertex(consumer, mat, normalMat, x10, y10, z10, maxSafeDist,
+                            baseR * shArr[ring + 1] * side0 + glow10 * 0.62F,
+                            baseG * shArr[ring + 1] * side0 + glow10 * 0.74F,
+                            baseB * shArr[ring + 1] * side0 + glow10 * 0.96F,
+                            a1, fogR, fogG, fogB, haze1, u0 * 2.0F, v1);
+                }
+            }
+        }
+
+        poseStack.popPose();
+    }
+
+    private static float computeBoltGlow(float px, float py, float pz, int activeBoltCount, float glowRadSq) {
+        if (activeBoltCount <= 0) return 0.0F;
+        float glow = 0.0F;
+        for (int b = 0; b < activeBoltCount; b++) {
+            BoltPolyline bolt = ACTIVE_BOLTS[b];
+            float ddx = px - bolt.glowCenterX;
+            float ddy = py - bolt.glowCenterY;
+            float ddz = pz - bolt.glowCenterZ;
+            float dSq = ddx * ddx + ddy * ddy + ddz * ddz;
+            float falloff = 1.0F / (1.0F + dSq / glowRadSq);
+            glow += bolt.intensity * falloff * falloff * 0.90F;
+        }
+        return Mth.clamp(glow, 0.0F, 0.95F);
+    }
+
+    private static void emitProjectedCanopyVertex(VertexConsumer consumer, Matrix4f mat, Matrix3f normalMat,
+                                                  float x, float y, float z, float maxSafeDist,
+                                                  float r, float g, float b, float a,
+                                                  float fogR, float fogG, float fogB, float haze,
+                                                  float u, float v) {
+        // Pull vertices beyond farClip smoothly along camera sightline -> identical screen pixels, ZERO far-plane clipping!
+        float distSq = x * x + y * y + z * z;
+        if (distSq > maxSafeDist * maxSafeDist) {
+            float s = maxSafeDist / Mth.sqrt(distSq);
+            x *= s;
+            y *= s;
+            z *= s;
+        }
+        float cr = Mth.clamp(Mth.lerp(haze, Mth.clamp(r, 0.08F, 1.0F), fogR), 0.0F, 1.0F);
+        float cg = Mth.clamp(Mth.lerp(haze, Mth.clamp(g, 0.10F, 1.0F), fogG), 0.0F, 1.0F);
+        float cb = Mth.clamp(Mth.lerp(haze, Mth.clamp(b, 0.13F, 1.0F), fogB), 0.0F, 1.0F);
+        addBlockVertex(consumer, mat, normalMat, x, y, z, cr, cg, cb, Mth.clamp(a, 0.0F, 1.0F), u, v);
+    }
+
+    /**
+     * Collects sculpted volumetric relief clouds hugging the wall cloud, striated shelf rims,
+     * and outer anvil edge over the continuous solid supercell canopy.
      */
     private static void collectSupercellPuffs(TornadoScale scale,
-                                              float centerX, float centerY, float centerZ, float projScale,
+                                              float centerX, float centerY, float centerZ,
+                                              float projScale, float farClip,
                                               float axDirX, float axDirZ, float animTime, float strength,
                                               int activeBoltCount,
                                               float fogR, float fogG, float fogB, float aerialHaze) {
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
         float qualityMult = switch (quality) {
-            case LOW -> 0.62F;
-            case MEDIUM -> 0.92F;
-            case HIGH -> 1.22F;
+            case LOW -> 0.58F;
+            case MEDIUM -> 0.88F;
+            case HIGH -> 1.16F;
         };
 
         float maxRadius = SUPERCELL_RADII[scale.level] * (0.48F + 0.52F * strength) * projScale;
         float topY = scale.height * projScale;
-        float baseOmega = 0.0020F + scale.level * 0.0009F;
+        float baseOmega = 0.0018F + scale.level * 0.0007F;
+        float maxSafeDist = farClip * 0.85F;
 
-        // Natural storm color progression:
-        // EF0-EF1: soft light/medium silver-grey cumulus (harmonious against blue sky — NEVER black!)
-        // EF2-EF3: brooding steel-grey storm cloud
-        // EF4-EF5: deep dramatic slate-blue supercell (with readable 3D cloud texture)
         float darkCore = switch (scale.level) {
-            case 0 -> 0.88F;
-            case 1 -> 0.78F;
-            case 2 -> 0.64F;
-            case 3 -> 0.52F;
-            case 4 -> 0.41F;
-            default -> 0.34F;
+            case 0 -> 0.86F;
+            case 1 -> 0.76F;
+            case 2 -> 0.62F;
+            case 3 -> 0.50F;
+            case 4 -> 0.40F;
+            default -> 0.33F;
         };
-        float baseR = Mth.clamp(darkCore * 0.93F, 0.22F, 0.96F);
-        float baseG = Mth.clamp(darkCore * 0.96F, 0.24F, 0.98F);
-        float baseB = Mth.clamp(darkCore * 1.04F, 0.28F, 1.00F);
+        float baseR = Mth.clamp(darkCore * 0.92F, 0.20F, 0.96F);
+        float baseG = Mth.clamp(darkCore * 0.96F, 0.22F, 0.98F);
+        float baseB = Mth.clamp(darkCore * 1.04F, 0.26F, 1.00F);
 
         int tiers = scale.level >= 2 ? 5 : (scale.level == 1 ? 4 : 3);
-        float glowRadSq = (46.0F + scale.level * 12.0F) * projScale;
+        float glowRadSq = (68.0F + scale.level * 18.0F) * projScale;
         glowRadSq *= glowRadSq;
 
         for (int tier = 0; tier < tiers; tier++) {
             int count = Math.max(10, Math.round(TIER_COUNTS[tier] * (0.64F + scale.level * 0.12F) * qualityMult));
             float tierSpin = animTime * baseOmega * TIER_SPIN[tier];
-            float yScale = (0.74F + scale.level * 0.12F) * projScale;
+            float yScale = (0.78F + scale.level * 0.14F) * projScale;
 
             for (int i = 0; i < count; i++) {
                 int sIdx = (tier * 173 + i * 7 + 19) & 1023;
@@ -809,24 +1017,19 @@ public final class TornadoSkyRenderer {
                 float u = (float) i / (float) count;
                 float rFrac = Mth.lerp(sB, TIER_R_MIN[tier], TIER_R_MAX[tier]);
 
-                // Logarithmic spiral arm twist on mid/lower tiers creates dramatic mesocyclone bands
-                // instead of flat concentric pancake rings!
-                float spiralTwist = (tier == 1 || tier == 2) ? (rFrac * 2.15F) : (tier * 0.55F);
-                float jitterAng = (sA - 0.5F) * (Mth.TWO_PI / count) * 1.15F;
+                float spiralTwist = (tier == 1 || tier == 2) ? (rFrac * 1.85F) : (tier * 0.50F);
+                float jitterAng = (sA - 0.5F) * (Mth.TWO_PI / count) * 1.05F;
                 float angle = u * Mth.TWO_PI + tierSpin + spiralTwist + jitterAng;
 
-                // Irregular billowing shelf periphery
                 float contour = 1.0F
-                        + 0.11F * Mth.sin(angle * 2.0F + tier * 1.3F)
-                        + 0.08F * Mth.cos(angle * 3.0F - tier * 0.9F)
-                        + 0.05F * Mth.sin(angle * 5.0F);
+                        + 0.09F * Mth.sin(angle * 2.0F + 0.7F)
+                        + 0.07F * Mth.cos(angle * 3.0F - 1.1F)
+                        + 0.04F * Mth.sin(angle * 5.0F + 2.3F);
                 float dist = rFrac * maxRadius * contour;
 
-                // Slow organic cloud boiling vertical motion
-                float billowY = Mth.sin(animTime * 0.022F + sC * Mth.TWO_PI) * 1.9F * projScale;
+                float billowY = Mth.sin(animTime * 0.020F + sC * Mth.TWO_PI) * 2.0F * projScale;
                 float localY = Mth.lerp(sC, TIER_Y_LOW[tier], TIER_Y_HIGH[tier]) * yScale + billowY;
 
-                // Wall cloud collar (tier 0) hugs the funnel centerline smoothly
                 float offX = (tier == 0) ? TornadoRenderer.getFunnelOffsetX(scale, 0.88F, animTime) * projScale : 0.0F;
                 float offZ = (tier == 0) ? TornadoRenderer.getFunnelOffsetZ(scale, 0.88F, animTime) * projScale : 0.0F;
 
@@ -834,49 +1037,47 @@ public final class TornadoSkyRenderer {
                 float py = centerY + topY + localY;
                 float pz = centerZ + offZ + Mth.sin(angle) * dist;
 
-                // Varied volumetric billowy proportions (NOT flat identical pancakes!)
-                float puffW = (13.5F + scale.level * 5.6F) * TIER_SIZE[tier] * (0.78F + sA * 0.44F) * (0.52F + 0.48F * strength) * projScale;
+                // Generous billowing cumulus puffs proportional to the new colossal supercell size!
+                float puffW = (20.0F + scale.level * 9.5F) * TIER_SIZE[tier] * (0.80F + sA * 0.42F) * (0.52F + 0.48F * strength) * projScale;
                 float aspect = switch (tier) {
-                    case 0 -> 0.58F + sD * 0.22F; // deep billowy wall cloud puffs hugging funnel
-                    case 4 -> 0.68F + sD * 0.22F; // tall towering cauliflower anvil crown
-                    default -> 0.48F + sD * 0.18F; // sculpted turbulent shelf billows
+                    case 0 -> 0.54F + sD * 0.18F;
+                    case 4 -> 0.62F + sD * 0.18F;
+                    default -> 0.44F + sD * 0.16F;
                 };
                 float puffH = puffW * aspect;
 
-                // Individual organic roll angle so every cloud puff has a distinct silhouette
-                float rollAngle = (sD - 0.5F) * (tier == 0 ? 1.4F : 0.85F) + Mth.sin(animTime * 0.01F + sA * 6.28F) * 0.08F;
-
-                // Directional sunlit rim vs shadowed storm underside shading
-                float sideLight = 0.86F + 0.20F * (Mth.cos(angle) * 0.68F + Mth.sin(angle) * 0.73F);
-                float shade = TIER_SHADE[tier] * sideLight * (0.88F + sB * 0.22F);
-
-                // Localized lightning illumination: ONLY puffs near active lightning bolts glow from within!
-                float localGlow = 0.0F;
-                for (int b = 0; b < activeBoltCount; b++) {
-                    BoltPolyline bolt = ACTIVE_BOLTS[b];
-                    float ddx = px - bolt.glowCenterX;
-                    float ddy = py - bolt.glowCenterY;
-                    float ddz = pz - bolt.glowCenterZ;
-                    float dSq = ddx * ddx + ddy * ddy + ddz * ddz;
-                    float falloff = 1.0F / (1.0F + dSq / glowRadSq);
-                    localGlow += bolt.intensity * falloff * falloff * 0.92F;
+                // Keep distant puffs safely inside farClip along the exact camera ray (proportional size!)
+                float pDistSq = px * px + py * py + pz * pz;
+                if (pDistSq > maxSafeDist * maxSafeDist) {
+                    float s = maxSafeDist / Mth.sqrt(pDistSq);
+                    px *= s;
+                    py *= s;
+                    pz *= s;
+                    puffW *= s;
+                    puffH *= s;
                 }
-                localGlow = Mth.clamp(localGlow, 0.0F, 0.95F);
 
-                float cr = Mth.clamp(baseR * shade + localGlow * 0.66F, 0.12F, 1.0F);
-                float cg = Mth.clamp(baseG * shade + localGlow * 0.78F, 0.14F, 1.0F);
-                float cb = Mth.clamp(baseB * shade + localGlow * 0.98F, 0.18F, 1.0F);
+                float rollAngle = (sD - 0.5F) * (tier == 0 ? 1.2F : 0.65F) + Mth.sin(animTime * 0.01F + sA * 6.28F) * 0.06F;
 
-                // Aerial perspective haze blend (slightly lighter on tall upper clouds than ground)
-                float cloudHaze = Mth.clamp(aerialHaze * (0.94F - tier * 0.04F), 0.0F, 0.78F);
+                float sideLight = 0.86F + 0.20F * (Mth.cos(angle) * 0.68F + Mth.sin(angle) * 0.73F);
+                float shade = TIER_SHADE[tier] * sideLight * (0.90F + sB * 0.18F);
+
+                float localGlow = computeBoltGlow(px, py, pz, activeBoltCount, glowRadSq);
+
+                float cr = Mth.clamp(baseR * shade + localGlow * 0.64F, 0.10F, 1.0F);
+                float cg = Mth.clamp(baseG * shade + localGlow * 0.76F, 0.12F, 1.0F);
+                float cb = Mth.clamp(baseB * shade + localGlow * 0.96F, 0.16F, 1.0F);
+
+                float cloudHaze = Mth.clamp(aerialHaze * (0.92F - tier * 0.04F), 0.0F, 0.78F);
                 cr = Mth.lerp(cloudHaze, cr, fogR);
                 cg = Mth.lerp(cloudHaze, cg, fogG);
                 cb = Mth.lerp(cloudHaze, cb, fogB);
 
-                float alphaBase = (tier == 0 ? 0.90F : (tier == 3 ? 0.76F : 0.86F));
-                float alpha = Mth.clamp(alphaBase * strength * (0.86F + sC * 0.14F), 0.08F, 0.93F);
+                // Dense wall cloud collar + plush soft relief along the shelf & outer edges
+                float alphaBase = (tier == 0 ? 0.90F : (tier == 3 ? 0.68F : 0.78F));
+                float alpha = Mth.clamp(alphaBase * strength * (0.86F + sC * 0.14F), 0.08F, 0.92F);
 
-                int quadIdx = (tier + i) % 3; // Rotate across all 3 asymmetric cloud textures
+                int quadIdx = (tier + i) % 3;
                 boolean flipU = (sIdx & 1) == 0;
 
                 addStormPuffSplit(

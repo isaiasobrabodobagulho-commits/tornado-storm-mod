@@ -57,15 +57,12 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Volumetric Supercell Overhaul (Forge 1.20.1)" \
-              --notes "Grande reconstrução visual e de desempenho da v4.1.0 para Forge 1.20.1 (otimizado para celular Helio G99 / GL4ES / MobileGlues e PC)!
+              --title "Tornado Storm ${TAG} — Supercélula Sólida Colossal (Forge 1.20.1)" \
+              --notes "Supercélula REALMENTE sólida e gigantesca (zero frestas de céu azul!) mantendo performance leve no Helio G99!
 
           ### Novidades da ${TAG}
-          - **Pipeline unificado de funil sem rasgões nem duplicação**: renderização única de 0 a 580 blocos com backface culling real, shader sem \`discard\`/\`double-lighting\`, filtragem bilinear (\`blur=true\`) e ordenação 3D correta (Nuvens Traseiras → Funil → Wall Cloud & Poeira Frontal → Raios).
-          - **Conexão orgânica Funil ↔ Wall Cloud**: funil em trombeta suave envolto por véu espiralado de condensação entrando organicamente na supercélula (sem topo cortado), com formação e descida suaves.
-          - **Nuvem volumétrica de poeira/detritos na base**: substituição total da cúpula poligonal antiga por dezenas de puffs turbulentos rotacionados + blocos reais orbitando com interpolação suave (\`lerpTo\`).
-          - **Supercélula e nuvens naturais sem \"panquecas\"**: atlas 2×2 com 3 nuvens cumulus assimétricas + rotação individual por puff, bandas espiraladas de mesociclone e paleta equilibrada de EF0 a EF5.
-          - **Raios 3D contínuos, finos e ramificados**: visíveis de qualquer ângulo com brilho aditivo localizado nas nuvens próximas ao raio.
-          - **Neblina atmosférica (aerial perspective) & horizonte contínuo**: esmaecimento progressivo à distância sem funil flutuando no vazio e domo de tempestade sem degrau no horizonte.
-          - **Correções de estabilidade e performance**: frustum culling, pools sem alocação por frame, respeito a \`FogType.NONE\`/\`mobGriefing\`/dimensões (Nether/End) e proteção contra quebra de baús/BlockEntities."
+          - **Teto Sólido Contínuo de Supercélula (2 camadas: barriga + bigorna cumulonimbus)** com textura 512×512 em espiral — **zero buracos ou frestas de céu azul** olhando de baixo, de lado ou de longe!
+          - **Tamanho realmente COLOSSAL**: de **124 blocos (EF0)** até **420 blocos (EF3)** e **690 blocos de ponta a ponta no EF5** cobrindo o céu inteiro!
+          - **Projeção segura por vértice**: nunca corta no horizonte mesmo com Render Distance baixa no celular (4–6 chunks).
+          - **Puffs fofos de relevo** abraçando a Wall Cloud, prateleiras e bordas + brilho localizado dos raios 3D!"
           fi
