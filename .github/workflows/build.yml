@@ -57,12 +57,12 @@ jobs:
             gh release upload "$TAG" "$JAR_FILE" --clobber
           else
             gh release create "$TAG" "$JAR_FILE" \
-              --title "Tornado Storm ${TAG} — Supercélula Sólida Colossal (Forge 1.20.1)" \
-              --notes "Supercélula REALMENTE sólida e gigantesca (zero frestas de céu azul!) mantendo performance leve no Helio G99!
+              --title "Tornado Storm ${TAG} — Supercélulas, 5 Tipos de Tornado & Radar Doppler (Forge 1.20.1)" \
+              --notes "Atualização massiva de meteorologia realista para Minecraft Forge 1.20.1, otimizada para celular (Helio G99 / MJ Launcher) e PC!
 
           ### Novidades da ${TAG}
-          - **Teto Sólido Contínuo de Supercélula (2 camadas: barriga + bigorna cumulonimbus)** com textura 512×512 em espiral — **zero buracos ou frestas de céu azul** olhando de baixo, de lado ou de longe!
-          - **Tamanho realmente COLOSSAL**: de **124 blocos (EF0)** até **420 blocos (EF3)** e **690 blocos de ponta a ponta no EF5** cobrindo o céu inteiro!
-          - **Projeção segura por vértice**: nunca corta no horizonte mesmo com Render Distance baixa no celular (4–6 chunks).
-          - **Puffs fofos de relevo** abraçando a Wall Cloud, prateleiras e bordas + brilho localizado dos raios 3D!"
+          - **Ciclo de Vida Realista de Tempestades (20 min)**: células atmosféricas evoluem organicamente no céu (**Cumulus → Cumulonimbus → Supercélula → Dissipando**), visíveis até **950 blocos** de distância, com cortinas de chuva (*rain shafts*), elevação visível do mesociclone e formação natural de tornados!
+          - **5 Tipos Reais de Tornado**: **Rope** (Corda), **Cone**, **Stovepipe** (Tubo), **Wedge** e **Multi-Vórtice**, com animação suave de descida saindo da wall cloud até o touchdown!
+          - **Radar Doppler ao Vivo (Bloco + Item Portátil)**: estação de radar com tela 3D em tempo real no topo do bloco e interface portátil NEXRAD com paleta dBZ, **Hook Echo**, bússola, alcance configurável e rastreamento de tempestades/tornados.
+          - **Novos Comandos**: \`/tornado <EF0..EF5> [tipo]\`, \`/tornado storm <spawn|speed|list|clear>\` e \`/tornado radar\`."
           fi

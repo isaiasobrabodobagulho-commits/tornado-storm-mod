@@ -1,10 +1,24 @@
 {
+  "itemGroup.tornadostorm": "Tornado Storm",
   "entity.tornadostorm.tornado": "Tornado",
   "entity.tornadostorm.debris_block": "Detrito de Tornado",
+  "block.tornadostorm.weather_radar": "Estação de Radar Doppler",
+  "item.tornadostorm.weather_radar": "Estação de Radar Doppler",
+  "item.tornadostorm.doppler_radar": "Radar Doppler Portátil",
+  "item.tornadostorm.doppler_radar.tooltip": "Clique direito para abrir o mapa Doppler de tempestades e tornados",
   "tornadostorm.scale.ef0": "EF0 - Tornado Leve",
   "tornadostorm.scale.ef1": "EF1 - Tornado Moderado",
   "tornadostorm.scale.ef2": "EF2 - Tornado Significativo",
   "tornadostorm.scale.ef3": "EF3 - Tornado Severo",
   "tornadostorm.scale.ef4": "EF4 - Tornado Devastador",
-  "tornadostorm.scale.ef5": "EF5 - Tornado Catastrófico"
+  "tornadostorm.scale.ef5": "EF5 - Tornado Catastrófico",
+  "tornadostorm.type.rope": "Corda",
+  "tornadostorm.type.cone": "Cone",
+  "tornadostorm.type.stovepipe": "Tubo",
+  "tornadostorm.type.wedge": "Wedge",
+  "tornadostorm.type.multivortex": "Multi-Vórtice",
+  "tornadostorm.stage.cumulus": "Cumulus",
+  "tornadostorm.stage.cumulonimbus": "Cumulonimbus",
+  "tornadostorm.stage.supercell": "Supercélula",
+  "tornadostorm.stage.dissipating": "Dissipando"
 }

@@ -2,6 +2,7 @@ package com.tornadostorm.client;
 
 import com.tornadostorm.network.TornadoSkySyncPacket;
 import com.tornadostorm.tornado.TornadoScale;
+import com.tornadostorm.tornado.TornadoType;
 import net.minecraft.util.Mth;
 
 import java.util.Collections;
@@ -10,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Client-side tracker of all active tornadoes across the current dimension (up to 600+ blocks away),
+ * Client-side tracker of all active tornadoes across the current dimension (up to 950+ blocks away),
  * providing smooth client-tick interpolation (pause-aware, zero sawtooth jitter, zero per-frame allocations).
  */
 public final class ClientTornadoTracker {
@@ -21,12 +22,18 @@ public final class ClientTornadoTracker {
         public double x, y, z;
         public double targetX, targetY, targetZ;
         public int scaleLevel;
+        public int tornadoTypeId;
         public int serverAgeTicks;
         public float smoothAgeTicks;
         public int maxLifetime;
         public int flashTicks;
         public float visualStrength;
         public float prevVisualStrength;
+        public float targetVisualStrength;
+        public float prevDescentProgress;
+        public float descentProgress;
+        public float targetDescentProgress;
+        public int parentStormId;
 
         public TrackedTornado(TornadoSkySyncPacket.TornadoSummary s) {
             this.entityId = s.entityId();
@@ -34,11 +41,14 @@ public final class ClientTornadoTracker {
             this.prevY = this.y = this.targetY = s.y();
             this.prevZ = this.z = this.targetZ = s.z();
             this.scaleLevel = s.scaleLevel();
+            this.tornadoTypeId = s.tornadoTypeId();
             this.serverAgeTicks = s.ageTicks();
             this.smoothAgeTicks = s.ageTicks();
             this.maxLifetime = s.maxLifetime();
             this.flashTicks = s.flashTicks();
-            this.prevVisualStrength = this.visualStrength = s.visualStrength();
+            this.prevVisualStrength = this.visualStrength = this.targetVisualStrength = s.visualStrength();
+            this.prevDescentProgress = this.descentProgress = this.targetDescentProgress = s.descentProgress();
+            this.parentStormId = s.parentStormId();
         }
 
         public void update(TornadoSkySyncPacket.TornadoSummary s) {
@@ -46,14 +56,16 @@ public final class ClientTornadoTracker {
             this.targetY = s.y();
             this.targetZ = s.z();
             this.scaleLevel = s.scaleLevel();
+            this.tornadoTypeId = s.tornadoTypeId();
             this.serverAgeTicks = s.ageTicks();
-            // Gently snap if drifted significantly, otherwise let clientTick advance smoothly without 4Hz sawtooth
             if (Math.abs(this.smoothAgeTicks - s.ageTicks()) > 4.0F) {
                 this.smoothAgeTicks = s.ageTicks();
             }
             this.maxLifetime = s.maxLifetime();
             this.flashTicks = Math.max(this.flashTicks, s.flashTicks());
-            this.visualStrength = s.visualStrength();
+            this.targetVisualStrength = s.visualStrength();
+            this.targetDescentProgress = s.descentProgress();
+            this.parentStormId = s.parentStormId();
         }
 
         public void tickClient() {
@@ -65,6 +77,11 @@ public final class ClientTornadoTracker {
             this.z = Mth.lerp(0.28, this.z, this.targetZ);
 
             this.prevVisualStrength = this.visualStrength;
+            this.visualStrength = Mth.lerp(0.25F, this.visualStrength, this.targetVisualStrength);
+
+            this.prevDescentProgress = this.descentProgress;
+            this.descentProgress = Mth.lerp(0.25F, this.descentProgress, this.targetDescentProgress);
+
             this.smoothAgeTicks += 1.0F;
             if (this.flashTicks > 0) {
                 this.flashTicks--;
@@ -73,6 +90,14 @@ public final class ClientTornadoTracker {
 
         public TornadoScale getScale() {
             return TornadoScale.byLevel(this.scaleLevel);
+        }
+
+        public TornadoType getTornadoType() {
+            return TornadoType.byId(this.tornadoTypeId);
+        }
+
+        public int getParentStormId() {
+            return this.parentStormId;
         }
 
         public double getInterpX(float partialTick) {
@@ -89,6 +114,14 @@ public final class ClientTornadoTracker {
 
         public float getInterpAge(float partialTick) {
             return this.smoothAgeTicks + partialTick;
+        }
+
+        public float getInterpDescent(float partialTick) {
+            return Mth.lerp(partialTick, this.prevDescentProgress, this.descentProgress);
+        }
+
+        public float getInterpVisualStrength(float partialTick) {
+            return Mth.lerp(partialTick, this.prevVisualStrength, this.visualStrength);
         }
     }
 

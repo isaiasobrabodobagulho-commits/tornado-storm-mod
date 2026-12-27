@@ -6,6 +6,7 @@ import com.tornadostorm.TornadoStormMod;
 import com.tornadostorm.config.TornadoPerformance;
 import com.tornadostorm.entity.TornadoEntity;
 import com.tornadostorm.tornado.TornadoScale;
+import com.tornadostorm.tornado.TornadoType;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -17,22 +18,27 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 /**
- * Tornado Storm v4.1 Unified Funnel Geometry Renderer.
+ * Tornado Storm v5.0.0 Unified Multi-Morphology Funnel Geometry Renderer.
  *
- * EntityRenderer.render() is intentionally a no-op: ALL tornadoes (near and far, 0..580 blocks)
- * are rendered in a single unified, depth-ordered pipeline inside TornadoSkyRenderer
- * (Back Clouds -> Culled Funnel -> Front Wall Cloud / Condensation Collar / Ground Dust Cloud -> Lightning).
- * This completely eliminates funnel duplication, phase desync, depth-fighting rips, and cloud cutouts.
+ * Supports all 5 realistic tornado morphologies:
+ * - ROPE: slender serpentine S-curve funnel, pale luminous white-grey condensation
+ * - CONE: classic elegant flaring cone narrowing gracefully to the dust foot (Photo 4!)
+ * - STOVEPIPE: thick, muscular, nearly vertical turbulent column
+ * - WEDGE: colossal dark wall-of-cloud monster nearly as wide at ground as at cloud base
+ * - MULTI_VORTEX: broad violent core orbited by 3-5 asymmetric sinuous suction sub-vortices
+ *
+ * EntityRenderer.render() is intentionally a no-op: ALL tornadoes (0..950 blocks)
+ * are rendered in TornadoSkyRenderer's single unified, depth-ordered pipeline.
  */
 public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
 
     public static final ResourceLocation FUNNEL_TEX =
             new ResourceLocation(TornadoStormMod.MOD_ID, "textures/entity/funnel.png");
 
-    // Consistent directional storm lighting vector (evaluated purely on CPU, zero double-lighting)
+    // Consistent directional sunlight vector (evaluated purely on CPU, zero double-lighting)
     private static final float LIGHT_DIR_X = 0.56F;
-    private static final float LIGHT_DIR_Y = 0.54F;
-    private static final float LIGHT_DIR_Z = 0.62F;
+    private static final float LIGHT_DIR_Y = 0.52F;
+    private static final float LIGHT_DIR_Z = 0.64F;
 
     public TornadoRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -41,7 +47,6 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
 
     @Override
     public boolean shouldRender(TornadoEntity entity, Frustum frustum, double camX, double camY, double camZ) {
-        // Rendered exclusively through TornadoSkyRenderer's unified pipeline
         return false;
     }
 
@@ -52,38 +57,65 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
     }
 
     /**
-     * Smooth 0..1 touchdown progress for graceful descent from the wall cloud to the ground.
+     * Direct responsive mapping of TornadoEntity's 0..1 descentProgress (NO double-smoothstep!).
+     * Begins visibly protruding from the wall cloud immediately (0.14 at t=0 -> 0.28 at ~1s -> 1.0 at touchdown)
+     * so the descent animation is fluid, continuous, and immediately visible from second 0.5!
      */
-    public static float computeTouchdown(float age) {
-        float t = Mth.clamp(age / 58.0F, 0.0F, 1.0F);
-        float smooth = t * t * (3.0F - 2.0F * t);
-        return Mth.lerp(smooth, 0.08F, 1.0F);
+    public static float computeTouchdown(float descentProgress) {
+        float clamped = Mth.clamp(descentProgress, 0.0F, 1.0F);
+        // Gentle linear-ease mapping synchronized so touchdown reaches ~0.88 when ground physics engage at 0.78
+        return Mth.lerp(clamped, 0.16F, 1.0F);
     }
 
     /**
-     * Sway centerline offset X at normalized height t in [0, 1].
-     * Shared with TornadoSkyRenderer so condensation puffs hug the funnel accurately.
+     * Morphology-aware centerline offset X at normalized height t in [0, 1].
+     * Shared with TornadoSkyRenderer so condensation collar & veil puffs hug the funnel accurately.
      */
+    public static float getFunnelOffsetX(TornadoScale scale, TornadoType type, float t, float animTime) {
+        TornadoType effType = type != null ? type : TornadoType.CONE;
+        float swayEnv = Mth.sin(t * Mth.PI);
+        float amp = scale.swayAmplitude * effType.swayMult;
+        if (effType == TornadoType.ROPE) {
+            float primary = Mth.sin(t * 5.2F - animTime * 0.044F);
+            float secondary = 0.42F * Mth.sin(t * 8.6F + animTime * 0.062F);
+            float lean = (1.0F - t) * (1.0F - t) * 2.2F * Mth.sin(animTime * 0.018F);
+            return swayEnv * amp * (primary + secondary) + lean;
+        }
+        return swayEnv * amp * Mth.sin(t * 4.2F - animTime * 0.048F);
+    }
+
+    /**
+     * Morphology-aware centerline offset Z at normalized height t in [0, 1].
+     */
+    public static float getFunnelOffsetZ(TornadoScale scale, TornadoType type, float t, float animTime) {
+        TornadoType effType = type != null ? type : TornadoType.CONE;
+        float swayEnv = Mth.sin(t * Mth.PI);
+        float amp = scale.swayAmplitude * effType.swayMult;
+        if (effType == TornadoType.ROPE) {
+            float primary = Mth.cos(t * 4.6F - animTime * 0.038F);
+            float secondary = 0.40F * Mth.cos(t * 7.8F - animTime * 0.055F);
+            float lean = (1.0F - t) * (1.0F - t) * 2.2F * Mth.cos(animTime * 0.015F);
+            return swayEnv * amp * (primary + secondary) + lean;
+        }
+        return swayEnv * amp * Mth.cos(t * 3.5F - animTime * 0.039F);
+    }
+
     public static float getFunnelOffsetX(TornadoScale scale, float t, float animTime) {
-        float swayEnv = Mth.sin(t * Mth.PI);
-        return swayEnv * scale.swayAmplitude * Mth.sin(t * 4.2F - animTime * 0.048F);
+        return getFunnelOffsetX(scale, TornadoType.CONE, t, animTime);
     }
 
-    /**
-     * Sway centerline offset Z at normalized height t in [0, 1].
-     */
     public static float getFunnelOffsetZ(TornadoScale scale, float t, float animTime) {
-        float swayEnv = Mth.sin(t * Mth.PI);
-        return swayEnv * scale.swayAmplitude * Mth.cos(t * 3.5F - animTime * 0.039F);
+        return getFunnelOffsetZ(scale, TornadoType.CONE, t, animTime);
     }
 
     /**
-     * Renders the unified multi-layer swirling funnel with true outward CCW winding,
-     * backface culling (CULL), COLOR_WRITE (no depth-buffer cutouts), smooth fade into the
-     * wall cloud collar, and progressive aerial perspective haze.
+     * Renders the unified multi-layer swirling funnel with morphology-specific silhouette,
+     * smooth immediate-emergence descent from the wall cloud, outward CCW backface culling, COLOR_WRITE,
+     * and progressive aerial perspective haze.
      */
     public static void renderUnifiedFunnel(PoseStack poseStack, MultiBufferSource bufferSource,
-                                           TornadoScale scale, float age, float animTime,
+                                           TornadoScale scale, TornadoType type,
+                                           float descentProgress, float animTime,
                                            float strength, float flashBoost,
                                            float fogR, float fogG, float fogB,
                                            float aerialHaze, float baseHorizonFade,
@@ -91,77 +123,118 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
         if (strength <= 0.02F) {
             return;
         }
+        TornadoType effType = type != null ? type : TornadoType.CONE;
 
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
-        int segments = distantLod ? Math.max(12, quality.radialSegments - 6) : quality.radialSegments;
-        int layers = distantLod ? Math.max(10, quality.verticalLayers - 6) : quality.verticalLayers;
+        int segments = distantLod ? Math.max(12, quality.radialSegments - 6) : Math.min(32, quality.radialSegments + 4);
+        int layers = distantLod ? Math.max(10, quality.verticalLayers - 5) : Math.min(28, quality.verticalLayers + 2);
+        if (effType == TornadoType.ROPE && !distantLod) {
+            layers = Math.min(30, layers + 4);
+        }
 
-        float spinMult = 0.68F + scale.level * 0.36F + (scale.level >= 4 ? (scale.level - 3) * 0.32F : 0.0F);
-        float touchdown = computeTouchdown(age);
+        float spinMult = (0.68F + scale.level * 0.36F + (scale.level >= 4 ? (scale.level - 3) * 0.30F : 0.0F))
+                * (effType == TornadoType.ROPE ? 1.25F : (effType == TornadoType.WEDGE ? 0.78F : 1.0F));
+        float touchdown = computeTouchdown(descentProgress);
         float totalHeight = scale.height;
 
-        // Smooth formation opacity ramp (avoids sudden darkening snap upon ground contact)
-        float formAlpha = 0.58F + 0.42F * touchdown;
+        // Visible condensation density right from the start of descent (no dead invisible period!)
+        float formAlpha = 0.72F + 0.28F * touchdown;
         float effStrength = strength * formAlpha;
 
-        // Natural brooding storm tones — rich contrast so fibrous condensation bands remain readable
-        float rBase = Mth.clamp(scale.red + flashBoost * 0.24F, 0.14F, 0.98F);
-        float gBase = Mth.clamp(scale.green + flashBoost * 0.28F, 0.16F, 0.98F);
-        float bBase = Mth.clamp(scale.blue + flashBoost * 0.36F, 0.20F, 1.00F);
+        // Morphology-calibrated condensation coloration (Photo 4 smooth white-grey cone, pale rope, brooding wedge!)
+        float toneBoost = switch (effType) {
+            case ROPE -> 1.26F;
+            case CONE -> 1.15F;
+            case STOVEPIPE -> 0.98F;
+            case WEDGE -> 0.82F;
+            case MULTI_VORTEX -> 0.90F;
+        };
+
+        float rBase = Mth.clamp(scale.red * toneBoost + flashBoost * 0.24F, 0.18F, 0.96F);
+        float gBase = Mth.clamp(scale.green * toneBoost + flashBoost * 0.28F, 0.20F, 0.97F);
+        float bBase = Mth.clamp(scale.blue * toneBoost + flashBoost * 0.36F, 0.23F, 1.00F);
+
+        float coreAlphaBoost = effType == TornadoType.WEDGE ? 1.08F : (effType == TornadoType.ROPE ? 0.98F : 1.00F);
+        float outerRadiusMult = effType == TornadoType.WEDGE ? 1.26F : (effType == TornadoType.ROPE ? 1.18F : 1.20F);
+        float outerAlpha = effType == TornadoType.WEDGE ? 0.42F : (effType == TornadoType.STOVEPIPE ? 0.36F : 0.32F);
 
         VertexConsumer funnelConsumer = bufferSource.getBuffer(ModRenderTypes.volumetricFunnelCulled(FUNNEL_TEX));
 
         poseStack.pushPose();
 
-        // 1a. Dense inner vortex core (backface-culled outward CCW, COLOR_WRITE -> zero rips/flicker)
+        // 1a. Dense inner vortex core (outward CCW, backface-culled, COLOR_WRITE -> zero rips!)
         renderFunnelLayer(
-                poseStack, funnelConsumer, scale, segments, layers,
+                poseStack, funnelConsumer, scale, effType, segments, layers,
                 animTime, totalHeight, touchdown, strength,
-                0.72F, 0.064F * spinMult, 0.026F * spinMult,
-                rBase * 0.72F, gBase * 0.75F, bBase * 0.80F,
-                Math.min(0.95F, scale.alpha * 0.92F * effStrength),
+                0.73F, 0.064F * spinMult, 0.026F * spinMult,
+                rBase * 0.76F, gBase * 0.79F, bBase * 0.84F,
+                Math.min(0.96F, scale.alpha * 0.92F * coreAlphaBoost * effStrength),
                 fogR, fogG, fogB, aerialHaze, baseHorizonFade, 0.0F
         );
 
         // 1b. Main sculpted turbulent condensation funnel body
         renderFunnelLayer(
-                poseStack, funnelConsumer, scale, segments, layers,
+                poseStack, funnelConsumer, scale, effType, segments, layers,
                 animTime, totalHeight, touchdown, strength,
                 1.00F, 0.044F * spinMult, 0.019F * spinMult,
-                rBase * 0.96F, gBase * 0.98F, bBase * 1.02F,
-                scale.alpha * 0.68F * effStrength,
+                rBase * 0.98F, gBase * 1.00F, bBase * 1.03F,
+                Math.min(0.92F, scale.alpha * 0.70F * coreAlphaBoost * effStrength),
                 fogR, fogG, fogB, aerialHaze, baseHorizonFade, 0.37F
         );
 
-        // 1c. Soft outer misty condensation sheath (breaks hard cylinder silhouette edge)
-        if (!distantLod || scale.level >= 3) {
+        // 1c. Soft outer misty condensation sheath (organic feathered silhouette!)
+        if (!distantLod || effType == TornadoType.WEDGE || scale.level >= 3) {
             renderFunnelLayer(
-                    poseStack, funnelConsumer, scale, segments, Math.max(8, layers - 4),
-                    animTime, totalHeight * 0.96F, touchdown, strength,
-                    1.20F, 0.078F * spinMult, 0.032F * spinMult,
+                    poseStack, funnelConsumer, scale, effType, segments, Math.max(8, layers - 4),
+                    animTime, totalHeight * 0.97F, touchdown, strength,
+                    outerRadiusMult, 0.076F * spinMult, 0.032F * spinMult,
                     Math.min(1.0F, rBase * 1.14F), Math.min(1.0F, gBase * 1.16F), Math.min(1.0F, bBase * 1.20F),
-                    0.30F * effStrength,
+                    outerAlpha * effStrength,
                     fogR, fogG, fogB, aerialHaze, baseHorizonFade, 0.63F
             );
         }
 
-        // 1d. Multi-vortex orbiting satellite sub-funnels on violent tornadoes (EF3-EF5)
-        if (!distantLod && scale.level >= 3 && quality != TornadoPerformance.Quality.LOW && touchdown > 0.68F) {
-            int subCount = scale.level >= 5 ? 3 : 2;
-            float subStrength = smoothstep(0.68F, 1.0F, touchdown) * strength;
-            int subSegs = Math.max(10, segments / 2);
-            int subLayers = Math.max(8, layers / 2);
+        // 1d. Orbiting asymmetric sinuous suction sub-vortices!
+        boolean isMultiVortex = effType == TornadoType.MULTI_VORTEX;
+        boolean allowSubVortices = (isMultiVortex && touchdown > 0.50F)
+                || (!distantLod && effType != TornadoType.ROPE && scale.level >= 4
+                && quality != TornadoPerformance.Quality.LOW && touchdown > 0.76F);
 
+        if (allowSubVortices) {
+            int subCount;
+            if (isMultiVortex) {
+                int baseSubs = Math.max(3, effType.subVortexCount);
+                if (scale.level >= 5 && quality == TornadoPerformance.Quality.HIGH) {
+                    subCount = 5;
+                } else if (quality == TornadoPerformance.Quality.LOW) {
+                    subCount = 3;
+                } else {
+                    subCount = Math.min(5, baseSubs);
+                }
+            } else {
+                subCount = 2;
+            }
+
+            float subThreshold = isMultiVortex ? 0.50F : 0.76F;
+            float subStrength = smoothstep(subThreshold, 0.98F, touchdown) * strength;
+            int subSegs = Math.max(10, segments / 2);
+            int subLayers = Math.max(10, (layers * 2) / 3);
+
+            float parentBaseR = scale.baseRadius * effType.baseRadiusMult;
+            // Irregular angular spacing + varying speeds/heights/radii so sub-vortices look organic, never symmetric tusks!
             for (int i = 0; i < subCount; i++) {
-                float orbitAng = animTime * (0.042F * spinMult) + i * (Mth.TWO_PI / subCount);
-                float orbitDist = scale.baseRadius * (0.86F + 0.16F * Mth.sin(animTime * 0.055F + i * 2.1F));
-                float subHeight = totalHeight * (0.46F + (i % 2) * 0.12F);
+                float speedVar = 0.84F + ((i * 37) % 10) * 0.036F;
+                float phaseJitter = (i * 1.61803F) * Mth.TWO_PI;
+                float orbitAng = animTime * (0.044F * spinMult * speedVar) + phaseJitter;
+                float orbitDist = parentBaseR * ((isMultiVortex ? (0.76F + (i % 3) * 0.16F) : 0.80F)
+                        + 0.24F * Mth.sin(animTime * 0.055F + i * 2.3F));
+                float subHeight = totalHeight * (isMultiVortex ? (0.48F + ((i * 29) % 10) * 0.038F) : (0.42F + (i % 2) * 0.10F));
                 renderSubVortex(
-                        poseStack, funnelConsumer, scale, subSegs, subLayers,
-                        animTime, subHeight, subStrength, orbitAng, orbitDist, spinMult,
-                        rBase * 0.88F, gBase * 0.90F, bBase * 0.95F,
-                        scale.alpha * 0.56F * subStrength,
-                        fogR, fogG, fogB, aerialHaze, baseHorizonFade, i * 1.9F
+                        poseStack, funnelConsumer, scale, effType, subSegs, subLayers,
+                        animTime, subHeight, touchdown, subStrength, orbitAng, orbitDist, spinMult * speedVar,
+                        rBase * (0.88F + (i % 2) * 0.08F), gBase * (0.90F + (i % 2) * 0.08F), bBase * (0.94F + (i % 2) * 0.06F),
+                        Math.min(0.78F, scale.alpha * (isMultiVortex ? 0.62F : 0.46F) * subStrength),
+                        fogR, fogG, fogB, aerialHaze, baseHorizonFade, i * 2.31F, isMultiVortex
                 );
             }
         }
@@ -169,7 +242,8 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
         poseStack.popPose();
     }
 
-    private static void renderFunnelLayer(PoseStack poseStack, VertexConsumer consumer, TornadoScale scale,
+    private static void renderFunnelLayer(PoseStack poseStack, VertexConsumer consumer,
+                                          TornadoScale scale, TornadoType type,
                                           int segments, int layers, float animTime, float totalHeight,
                                           float touchdown, float strength,
                                           float radiusMult, float spinSpeed, float climbSpeed,
@@ -183,7 +257,8 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
         float spinAngle = animTime * spinSpeed;
         float vScroll = -animTime * climbSpeed + uvPhase;
         float minT = 1.0F - touchdown;
-        float widthScale = 0.52F + 0.48F * strength;
+        float widthScale = 0.62F + 0.38F * strength;
+        float turbAmp = (type == TornadoType.STOVEPIPE || type == TornadoType.WEDGE) ? 0.085F : 0.055F;
 
         for (int ly = 0; ly < layers; ly++) {
             float f0 = (float) ly / (float) layers;
@@ -195,20 +270,26 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
             float y0 = t0 * totalHeight;
             float y1 = t1 * totalHeight;
 
-            float pulse0 = 1.0F + 0.065F * Mth.sin(t0 * 13.0F - animTime * 0.14F) + 0.035F * Mth.cos(t0 * 23.0F + animTime * 0.09F);
-            float pulse1 = 1.0F + 0.065F * Mth.sin(t1 * 13.0F - animTime * 0.14F) + 0.035F * Mth.cos(t1 * 23.0F + animTime * 0.09F);
+            float pulse0 = 1.0F + turbAmp * Mth.sin(t0 * 13.0F - animTime * 0.14F)
+                    + (turbAmp * 0.52F) * Mth.cos(t0 * 23.0F + animTime * 0.09F);
+            float pulse1 = 1.0F + turbAmp * Mth.sin(t1 * 13.0F - animTime * 0.14F)
+                    + (turbAmp * 0.52F) * Mth.cos(t1 * 23.0F + animTime * 0.09F);
 
-            // Narrow descending condensation tip while still forming in mid-air
-            float tipTaper0 = touchdown < 0.98F ? Mth.lerp(smoothstep(0.0F, 0.22F, f0), 0.35F + 0.65F * touchdown, 1.0F) : 1.0F;
-            float tipTaper1 = touchdown < 0.98F ? Mth.lerp(smoothstep(0.0F, 0.22F, f1), 0.35F + 0.65F * touchdown, 1.0F) : 1.0F;
+            // Narrow pointed condensation tip while descending through mid-air (touchdown < 0.96)
+            float tipTaper0 = touchdown < 0.96F
+                    ? Mth.lerp(smoothstep(0.0F, 0.35F, f0), 0.14F + 0.86F * touchdown, 1.0F)
+                    : 1.0F;
+            float tipTaper1 = touchdown < 0.96F
+                    ? Mth.lerp(smoothstep(0.0F, 0.35F, f1), 0.14F + 0.86F * touchdown, 1.0F)
+                    : 1.0F;
 
-            float rad0 = scale.getFunnelRadiusAt(t0) * radiusMult * pulse0 * widthScale * tipTaper0;
-            float rad1 = scale.getFunnelRadiusAt(t1) * radiusMult * pulse1 * widthScale * tipTaper1;
+            float rad0 = scale.getFunnelRadiusAt(t0, type) * radiusMult * pulse0 * widthScale * tipTaper0;
+            float rad1 = scale.getFunnelRadiusAt(t1, type) * radiusMult * pulse1 * widthScale * tipTaper1;
 
-            float offX0 = getFunnelOffsetX(scale, t0, animTime);
-            float offZ0 = getFunnelOffsetZ(scale, t0, animTime);
-            float offX1 = getFunnelOffsetX(scale, t1, animTime);
-            float offZ1 = getFunnelOffsetZ(scale, t1, animTime);
+            float offX0 = getFunnelOffsetX(scale, type, t0, animTime);
+            float offZ0 = getFunnelOffsetZ(scale, type, t0, animTime);
+            float offX1 = getFunnelOffsetX(scale, type, t1, animTime);
+            float offZ1 = getFunnelOffsetZ(scale, type, t1, animTime);
 
             float a0 = baseAlpha * edgeFade(f0, t0, touchdown, baseHorizonFade);
             float a1 = baseAlpha * edgeFade(f1, t1, touchdown, baseHorizonFade);
@@ -216,19 +297,19 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
                 continue;
             }
 
-            // Darker near brooding wall cloud & ground, slightly luminous mid-vortex for 3D depth
-            float vGrad0 = 0.78F + 0.22F * Mth.sin(t0 * Mth.PI * 0.85F);
-            float vGrad1 = 0.78F + 0.22F * Mth.sin(t1 * Mth.PI * 0.85F);
+            float vGrad0 = 0.80F + 0.22F * Mth.sin(t0 * Mth.PI * 0.88F);
+            float vGrad1 = 0.80F + 0.22F * Mth.sin(t1 * Mth.PI * 0.88F);
 
-            // Aerial perspective haze is slightly thicker near the ground horizon
-            float haze0 = Mth.clamp(aerialHaze * (1.14F - t0 * 0.22F), 0.0F, 0.84F);
-            float haze1 = Mth.clamp(aerialHaze * (1.14F - t1 * 0.22F), 0.0F, 0.84F);
+            float haze0 = Mth.clamp(aerialHaze * (1.12F - t0 * 0.20F), 0.0F, 0.82F);
+            float haze1 = Mth.clamp(aerialHaze * (1.12F - t1 * 0.20F), 0.0F, 0.82F);
 
-            float v0 = t0 * 2.5F + vScroll;
-            float v1 = t1 * 2.5F + vScroll;
+            float v0 = t0 * (type == TornadoType.WEDGE ? 2.0F : 2.6F) + vScroll;
+            float v1 = t1 * (type == TornadoType.WEDGE ? 2.0F : 2.6F) + vScroll;
 
-            float twist0 = spinAngle + t0 * 2.2F;
-            float twist1 = spinAngle + t1 * 2.2F;
+            float twist0 = spinAngle + t0 * (type == TornadoType.ROPE ? 3.2F : 2.2F);
+            float twist1 = spinAngle + t1 * (type == TornadoType.ROPE ? 3.2F : 2.2F);
+
+            float bumpScale = type == TornadoType.WEDGE ? 0.072F : 0.048F;
 
             for (int seg = 0; seg < segments; seg++) {
                 float u0 = (float) seg / (float) segments;
@@ -244,10 +325,10 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
                 float c0b = Mth.cos(ang0b), s0b = Mth.sin(ang0b);
                 float c1b = Mth.cos(ang1b), s1b = Mth.sin(ang1b);
 
-                float bump0a = 1.0F + 0.055F * Mth.sin(u0 * Mth.TWO_PI * 3.0F + t0 * 7.5F);
-                float bump1a = 1.0F + 0.055F * Mth.sin(u1 * Mth.TWO_PI * 3.0F + t0 * 7.5F);
-                float bump0b = 1.0F + 0.055F * Mth.sin(u0 * Mth.TWO_PI * 3.0F + t1 * 7.5F);
-                float bump1b = 1.0F + 0.055F * Mth.sin(u1 * Mth.TWO_PI * 3.0F + t1 * 7.5F);
+                float bump0a = 1.0F + bumpScale * Mth.sin(u0 * Mth.TWO_PI * 3.0F + t0 * 7.5F);
+                float bump1a = 1.0F + bumpScale * Mth.sin(u1 * Mth.TWO_PI * 3.0F + t0 * 7.5F);
+                float bump0b = 1.0F + bumpScale * Mth.sin(u0 * Mth.TWO_PI * 3.0F + t1 * 7.5F);
+                float bump1b = 1.0F + bumpScale * Mth.sin(u1 * Mth.TWO_PI * 3.0F + t1 * 7.5F);
 
                 float x00 = offX0 + c0a * rad0 * bump0a;
                 float z00 = offZ0 + s0a * rad0 * bump0a;
@@ -288,40 +369,53 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
         }
     }
 
-    private static void renderSubVortex(PoseStack poseStack, VertexConsumer consumer, TornadoScale scale,
+    private static void renderSubVortex(PoseStack poseStack, VertexConsumer consumer,
+                                        TornadoScale scale, TornadoType type,
                                         int segments, int layers, float animTime, float subHeight,
-                                        float strength, float orbitAng, float orbitDist, float spinMult,
-                                        float r, float g, float b, float baseAlpha,
+                                        float touchdown, float strength, float orbitAng, float orbitDist,
+                                        float spinMult, float r, float g, float b, float baseAlpha,
                                         float fogR, float fogG, float fogB,
-                                        float aerialHaze, float baseHorizonFade, float phase) {
+                                        float aerialHaze, float baseHorizonFade, float phase,
+                                        boolean prominent) {
         PoseStack.Pose pose = poseStack.last();
         Matrix4f mat = pose.pose();
         Matrix3f normalMat = pose.normal();
 
-        float spin = animTime * 0.095F * spinMult + phase;
-        float vScroll = -animTime * 0.032F * spinMult + phase;
-        float baseRad = Math.max(0.50F, scale.baseRadius * 0.22F);
-        float topRad = baseRad * 2.4F;
+        float spin = animTime * 0.115F * spinMult + phase;
+        float vScroll = -animTime * 0.040F * spinMult + phase;
+        float baseRad = Math.max(0.45F, scale.baseRadius * (prominent ? 0.22F : 0.18F));
+        float topRad = baseRad * (prominent ? 2.4F : 2.1F);
+        float minY = (1.0F - touchdown) * subHeight * 0.65F;
 
         for (int ly = 0; ly < layers; ly++) {
             float t0 = (float) ly / (float) layers;
             float t1 = (float) (ly + 1) / (float) layers;
 
-            float y0 = t0 * subHeight;
-            float y1 = t1 * subHeight;
+            float y0 = Mth.lerp(t0, minY, subHeight);
+            float y1 = Mth.lerp(t1, minY, subHeight);
 
-            float ang0 = orbitAng + t0 * 1.45F;
-            float ang1 = orbitAng + t1 * 1.45F;
-            float dist0 = orbitDist * (1.0F - t0 * 0.45F) + Mth.sin(t0 * 5.0F + animTime * 0.075F + phase) * 0.75F;
-            float dist1 = orbitDist * (1.0F - t1 * 0.45F) + Mth.sin(t1 * 5.0F + animTime * 0.075F + phase) * 0.75F;
+            float hFrac0 = Mth.clamp(y0 / Math.max(1.0F, scale.height), 0.0F, 1.0F);
+            float hFrac1 = Mth.clamp(y1 / Math.max(1.0F, scale.height), 0.0F, 1.0F);
+            float parentOffX0 = getFunnelOffsetX(scale, type, hFrac0, animTime);
+            float parentOffZ0 = getFunnelOffsetZ(scale, type, hFrac0, animTime);
+            float parentOffX1 = getFunnelOffsetX(scale, type, hFrac1, animTime);
+            float parentOffZ1 = getFunnelOffsetZ(scale, type, hFrac1, animTime);
 
-            float cx0 = Mth.cos(ang0) * dist0;
-            float cz0 = Mth.sin(ang0) * dist0;
-            float cx1 = Mth.cos(ang1) * dist1;
-            float cz1 = Mth.sin(ang1) * dist1;
+            // Organic sinuous corkscrew wrapping tightly around the parent column (never rigid straight tusks!)
+            float ang0 = orbitAng + t0 * 2.85F + 0.35F * Mth.sin(t0 * 6.5F + animTime * 0.07F + phase);
+            float ang1 = orbitAng + t1 * 2.85F + 0.35F * Mth.sin(t1 * 6.5F + animTime * 0.07F + phase);
+            float dist0 = orbitDist * (0.95F - t0 * 0.45F) + Mth.sin(t0 * 7.0F - animTime * 0.095F + phase) * (prominent ? 1.8F : 0.9F);
+            float dist1 = orbitDist * (0.95F - t1 * 0.45F) + Mth.sin(t1 * 7.0F - animTime * 0.095F + phase) * (prominent ? 1.8F : 0.9F);
 
-            float rad0 = Mth.lerp(t0 * t0, baseRad, topRad) * strength;
-            float rad1 = Mth.lerp(t1 * t1, baseRad, topRad) * strength;
+            float cx0 = parentOffX0 + Mth.cos(ang0) * dist0;
+            float cz0 = parentOffZ0 + Mth.sin(ang0) * dist0;
+            float cx1 = parentOffX1 + Mth.cos(ang1) * dist1;
+            float cz1 = parentOffZ1 + Mth.sin(ang1) * dist1;
+
+            float pulse0 = 1.0F + 0.14F * Mth.sin(t0 * 11.0F - animTime * 0.12F + phase);
+            float pulse1 = 1.0F + 0.14F * Mth.sin(t1 * 11.0F - animTime * 0.12F + phase);
+            float rad0 = Mth.lerp(t0 * t0, baseRad, topRad) * strength * pulse0;
+            float rad1 = Mth.lerp(t1 * t1, baseRad, topRad) * strength * pulse1;
 
             float bFade0 = Mth.lerp(baseHorizonFade, 1.0F, smoothstep(0.0F, 0.22F, t0));
             float bFade1 = Mth.lerp(baseHorizonFade, 1.0F, smoothstep(0.0F, 0.22F, t1));
@@ -331,8 +425,8 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
             float haze0 = Mth.clamp(aerialHaze * (1.12F - t0 * 0.15F), 0.0F, 0.84F);
             float haze1 = Mth.clamp(aerialHaze * (1.12F - t1 * 0.15F), 0.0F, 0.84F);
 
-            float v0 = t0 * 2.2F + vScroll;
-            float v1 = t1 * 2.2F + vScroll;
+            float v0 = t0 * 2.6F + vScroll;
+            float v1 = t1 * 2.6F + vScroll;
 
             for (int seg = 0; seg < segments; seg++) {
                 float u0 = (float) seg / (float) segments;
@@ -377,22 +471,21 @@ public class TornadoRenderer extends EntityRenderer<TornadoEntity> {
     }
 
     /**
-     * Smoothly fades the top of the funnel to ZERO alpha inside the overhanging wall cloud,
-     * gently softens the descending tip during formation, and dissolves the base softly into
-     * horizon mist when beyond loaded terrain distance.
+     * Smoothly feathers the upper funnel into the wall cloud WITHOUT erasing the emerging funnel
+     * during the first seconds of descent (blends layerFrac top-fade into heightT top-fade as touchdown -> 1.0)!
      */
     private static float edgeFade(float layerFrac, float heightT, float touchdown, float baseHorizonFade) {
-        // Top fades completely to 0.0 inside the wall cloud (t = 0.72 -> 0.96)
-        float topFade = 1.0F - smoothstep(0.72F, 0.96F, heightT);
+        float descentTopFade = 1.0F - smoothstep(0.76F, 1.00F, layerFrac);
+        float matureTopFade = 1.0F - smoothstep(0.74F, 0.97F, heightT);
+        float topFade = Mth.lerp(smoothstep(0.35F, 0.90F, touchdown), descentTopFade, matureTopFade);
 
-        // Soft descending tip during formation (touchdown < 1.0)
-        float tipFade = touchdown < 0.98F
-                ? Mth.lerp(touchdown, smoothstep(0.0F, 0.22F, layerFrac), 1.0F)
+        // Soft wispy descending condensation tip while lowering in mid-air
+        float tipFade = touchdown < 0.96F
+                ? Mth.lerp(touchdown, smoothstep(0.0F, 0.26F, layerFrac), 1.0F)
                 : 1.0F;
 
-        // Ground contact fade: subtle when near, stronger mist blend when far beyond loaded terrain
         float groundFadeRange = Mth.lerp(baseHorizonFade, 0.03F, 0.14F);
-        float groundMinAlpha = Mth.lerp(baseHorizonFade, 0.72F, 0.0F);
+        float groundMinAlpha = Mth.lerp(baseHorizonFade, 0.74F, 0.0F);
         float groundFade = Mth.lerp(smoothstep(0.0F, groundFadeRange, layerFrac), groundMinAlpha, 1.0F);
 
         return topFade * tipFade * groundFade;

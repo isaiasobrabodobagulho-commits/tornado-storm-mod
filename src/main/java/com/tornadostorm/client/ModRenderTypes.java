@@ -52,13 +52,28 @@ public abstract class ModRenderTypes extends RenderType {
                     .createCompositeState(false)
     );
 
+    private static final RenderType RADAR_DISPLAY = RenderType.create(
+            "tornadostorm_radar_display",
+            DefaultVertexFormat.POSITION_COLOR,
+            VertexFormat.Mode.QUADS,
+            2048,
+            false,
+            false,
+            CompositeState.builder()
+                    .setShaderState(POSITION_COLOR_SHADER)
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setCullState(NO_CULL)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .createCompositeState(false)
+    );
+
     private ModRenderTypes(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize,
                            boolean affectsCrumbling, boolean sortOnUpload, Runnable setup, Runnable clear) {
         super(name, format, mode, bufferSize, affectsCrumbling, sortOnUpload, setup, clear);
     }
 
     /**
-     * Soft translucent billboard cloud / dust layer (NO_CULL, blur=true, no alpha discard, COLOR_WRITE).
+     * Soft translucent billboard cloud / dust / rain shaft layer (NO_CULL, blur=true, no alpha discard, COLOR_WRITE).
      */
     public static RenderType volumetricCloud(ResourceLocation texture) {
         return CLOUD_CACHE.computeIfAbsent(texture, tex -> RenderType.create(
@@ -112,5 +127,12 @@ public abstract class ModRenderTypes extends RenderType {
      */
     public static RenderType lightningAdditive() {
         return LIGHTNING_ADDITIVE;
+    }
+
+    /**
+     * Emissive 3D Doppler Weather Radar display surface (POSITION_COLOR, crisp unlit pixels, GL4ES safe).
+     */
+    public static RenderType radarDisplay() {
+        return RADAR_DISPLAY;
     }
 }

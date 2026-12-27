@@ -1,6 +1,7 @@
 package com.tornadostorm.client;
 
 import com.tornadostorm.TornadoStormMod;
+import com.tornadostorm.registry.ModBlockEntities;
 import com.tornadostorm.registry.ModEntities;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -16,5 +17,6 @@ public final class ClientModEvents {
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.TORNADO.get(), TornadoRenderer::new);
         event.registerEntityRenderer(ModEntities.DEBRIS_BLOCK.get(), DebrisBlockRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntities.WEATHER_RADAR.get(), WeatherRadarRenderer::new);
     }
 }

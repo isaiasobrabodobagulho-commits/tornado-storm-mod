@@ -2,6 +2,7 @@ package com.tornadostorm.client;
 
 import com.tornadostorm.TornadoStormMod;
 import com.tornadostorm.config.TornadoPerformance;
+import com.tornadostorm.storm.StormStage;
 import com.tornadostorm.tornado.TornadoScale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -29,11 +30,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * Storm atmosphere controller v4.1:
- * - Clears tracker & resets state on logout and dimension change (no Nether/End leakage)
- * - Drives pause-aware ClientTornadoTracker interpolation
- * - Modulates horizon fog color & distance safely (respecting FogType.NONE, Blindness/Darkness, and 4-chunk limits)
- * - Spawns subtle ground-level blowing dust & ash near active storms (zero blocky campfire smoke blobs!)
+ * Storm atmosphere controller v5.0:
+ * - Clears both ClientTornadoTracker and ClientStormTracker on logout and dimension change
+ * - Drives pause-aware client interpolation for all active tornadoes and storm cells
+ * - Modulates horizon fog subtly (keeping a bright luminous horizon silhouette beneath dark supercells!)
+ * - Respects FogType.NONE, SkyType.NORMAL, Blindness/Darkness, and 4-chunk render distance limits
+ * - Spawns subtle ground-level blowing dust & ash near active touchdown tornadoes
  */
 @Mod.EventBusSubscriber(modid = TornadoStormMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class TornadoAtmosphereEvents {
@@ -61,6 +63,7 @@ public final class TornadoAtmosphereEvents {
 
     private static void resetState() {
         ClientTornadoTracker.clear();
+        ClientStormTracker.clear();
         smoothedStormIntensity = 0.0F;
         smoothedShake = 0.0F;
         smoothedFlash = 0.0F;
@@ -91,7 +94,7 @@ public final class TornadoAtmosphereEvents {
             return;
         }
 
-        // Clear tracked tornadoes immediately on dimension switch (Overworld -> Nether/End)
+        // Clear tracked tornadoes & storm cells immediately on dimension switch (Overworld -> Nether/End)
         ResourceKey<Level> currentDim = level.dimension();
         if (lastDimension != null && !lastDimension.equals(currentDim)) {
             resetState();
@@ -100,6 +103,7 @@ public final class TornadoAtmosphereEvents {
 
         if (!mc.isPaused()) {
             ClientTornadoTracker.clientTick();
+            ClientStormTracker.clientTick();
         }
 
         float targetStorm = 0.0F;
@@ -109,18 +113,20 @@ public final class TornadoAtmosphereEvents {
         ClientTornadoTracker.TrackedTornado strongestNearby = null;
         double strongestDist = Double.MAX_VALUE;
 
+        // 1. Evaluate active tornadoes (scale, proximity, touchdown descent, flash, camera shake)
         for (ClientTornadoTracker.TrackedTornado tracked : ClientTornadoTracker.getActiveTornadoes()) {
             float strength = tracked.visualStrength;
             if (strength <= 0.05F) continue;
 
             TornadoScale scale = tracked.getScale();
+            float descent = Mth.clamp(tracked.descentProgress, 0.0F, 1.0F);
             double dist = Math.hypot(player.getX() - tracked.x, player.getZ() - tracked.z);
 
-            double atmosphereRange = 120.0 + scale.level * 48.0;
+            double atmosphereRange = 135.0 + scale.level * 52.0;
             if (dist < atmosphereRange) {
                 float prox = (float) (1.0 - dist / atmosphereRange);
-                float scaleWeight = 0.28F + scale.level * 0.16F;
-                float storm = Mth.clamp((float) Math.pow(prox, 0.78) * scaleWeight * strength * 1.28F, 0.0F, 1.0F);
+                float scaleWeight = 0.30F + scale.level * 0.15F;
+                float storm = Mth.clamp((float) Math.pow(prox, 0.80) * scaleWeight * strength * 1.24F, 0.0F, 1.0F);
                 if (storm > targetStorm) {
                     targetStorm = storm;
                     bestScale = scale.level;
@@ -129,18 +135,44 @@ public final class TornadoAtmosphereEvents {
                 }
             }
 
-            double shakeRange = scale.pullRadius * 2.0 + 16.0;
-            if (dist < shakeRange && scale.level >= 1) {
+            // Camera shake ramps up smoothly only as the funnel approaches touchdown
+            double shakeRange = scale.pullRadius * tracked.getTornadoType().pullRadiusMult * 1.9 + 16.0;
+            if (dist < shakeRange && scale.level >= 1 && descent > 0.55F) {
                 float prox = (float) (1.0 - dist / shakeRange);
-                float shake = prox * prox * (0.18F + scale.level * 0.24F) * strength;
+                float touchFactor = Mth.clamp((descent - 0.55F) / 0.45F, 0.0F, 1.0F);
+                float shake = prox * prox * (0.18F + scale.level * 0.24F) * strength * touchFactor;
                 if (shake > targetShake) {
                     targetShake = shake;
                 }
             }
 
-            if (tracked.flashTicks > 0 && dist < atmosphereRange * 1.35) {
-                float f = (tracked.flashTicks / 6.0F) * (float) (1.0 - dist / (atmosphereRange * 1.35));
+            if (tracked.flashTicks > 0 && dist < atmosphereRange * 1.45) {
+                float f = (tracked.flashTicks / 6.0F) * (float) (1.0 - dist / (atmosphereRange * 1.45));
                 targetFlash = Math.max(targetFlash, f);
+            }
+        }
+
+        // 2. Also evaluate natural overhead Cumulonimbus & Supercell storms for atmospheric sky darkening
+        for (ClientStormTracker.TrackedStorm stormCell : ClientStormTracker.getActiveStorms()) {
+            StormStage st = stormCell.getStage();
+            if (st == StormStage.CUMULUS) continue;
+            float cellIntensity = stormCell.getIntensity();
+            if (cellIntensity <= 0.10F) continue;
+
+            double dist = Math.hypot(player.getX() - stormCell.x, player.getZ() - stormCell.z);
+            double stormRange = Math.max(120.0, stormCell.radius * 1.65);
+            if (dist < stormRange) {
+                float prox = (float) (1.0 - dist / stormRange);
+                float stageMult = st == StormStage.SUPERCELL ? 0.82F
+                        : (st == StormStage.CUMULONIMBUS ? 0.46F : 0.25F);
+                float contribution = Mth.clamp((float) Math.pow(prox, 0.85) * cellIntensity * stageMult, 0.0F, 0.85F);
+                if (contribution > targetStorm) {
+                    targetStorm = contribution;
+                    int impliedScale = st == StormStage.SUPERCELL
+                            ? Math.max(2, stormCell.hasTornado ? stormCell.tornadoScaleLevel : (int) (stormCell.mesocycloneStrength * 4.0F))
+                            : 1;
+                    bestScale = Math.max(bestScale, impliedScale);
+                }
             }
         }
 
@@ -153,6 +185,7 @@ public final class TornadoAtmosphereEvents {
             shakeClock += 1.0F;
             if (TornadoPerformance.isEffectsEnabled()
                     && strongestNearby != null
+                    && strongestNearby.descentProgress > 0.65F
                     && smoothedStormIntensity > 0.12F
                     && strongestDist < (55.0 + strongestNearby.scaleLevel * 12.0)) {
                 spawnAmbientWindAndParticles(level, player, strongestNearby, strongestDist, smoothedStormIntensity);
@@ -160,10 +193,6 @@ public final class TornadoAtmosphereEvents {
         }
     }
 
-    /**
-     * Spawns subtle low-altitude terrain dust & fine ash sweeping toward the nearby tornado
-     * (never floating campfire-smoke blobs far from the vortex!).
-     */
     private static void spawnAmbientWindAndParticles(ClientLevel level, Player player,
                                                      ClientTornadoTracker.TrackedTornado tornado,
                                                      double dist, float intensity) {
@@ -199,7 +228,6 @@ public final class TornadoAtmosphereEvents {
 
         for (int i = 0; i < dustCount; i++) {
             double px = player.getX() + (level.random.nextDouble() - 0.5) * 24.0;
-            // Hug low near the ground so dust looks kicked up off the terrain, not hovering in mid-air
             double py = player.getY() - 0.4 + level.random.nextDouble() * 3.2;
             double pz = player.getZ() + (level.random.nextDouble() - 0.5) * 24.0;
 
@@ -210,7 +238,6 @@ public final class TornadoAtmosphereEvents {
             }
         }
 
-        // Single clean ambient storm wind sound near the player
         if (level.getGameTime() % 24 == 0 && intensity > 0.22F) {
             float vol = Mth.clamp(intensity * (0.42F + scale.level * 0.13F), 0.12F, 0.95F);
             level.playLocalSound(
@@ -234,21 +261,22 @@ public final class TornadoAtmosphereEvents {
             return;
         }
 
-        // Natural storm horizon tint: light silver-blue on EF0-EF1, ominous greenish-slate on EF4-EF5
-        float targetR = dominantScale >= 4 ? 0.24F : (dominantScale >= 2 ? 0.32F : 0.46F);
-        float targetG = dominantScale >= 4 ? 0.30F : (dominantScale >= 2 ? 0.38F : 0.52F);
-        float targetB = dominantScale >= 4 ? 0.34F : (dominantScale >= 2 ? 0.43F : 0.58F);
+        // Photo 4 inspired atmospheric palette: luminous pale silver-blue horizon beneath brooding overhead storm
+        // so tornadoes stand out with crisp high-contrast silhouettes!
+        float targetR = dominantScale >= 4 ? 0.36F : (dominantScale >= 2 ? 0.46F : 0.58F);
+        float targetG = dominantScale >= 4 ? 0.42F : (dominantScale >= 2 ? 0.51F : 0.63F);
+        float targetB = dominantScale >= 4 ? 0.46F : (dominantScale >= 2 ? 0.56F : 0.69F);
 
-        float scaleBlendCap = dominantScale <= 1 ? 0.36F : (dominantScale <= 3 ? 0.62F : 0.78F);
-        float blend = Mth.clamp(smoothedStormIntensity * (0.42F + dominantScale * 0.075F), 0.0F, scaleBlendCap);
+        float scaleBlendCap = dominantScale <= 1 ? 0.32F : (dominantScale <= 3 ? 0.54F : 0.70F);
+        float blend = Mth.clamp(smoothedStormIntensity * (0.38F + dominantScale * 0.07F), 0.0F, scaleBlendCap);
         float r = Mth.lerp(blend, event.getRed(), targetR);
         float g = Mth.lerp(blend, event.getGreen(), targetG);
         float b = Mth.lerp(blend, event.getBlue(), targetB);
 
         if (smoothedFlash > 0.01F) {
             float fl = Mth.clamp(smoothedFlash * 0.46F, 0.0F, 0.58F);
-            r = Mth.lerp(fl, r, 0.76F);
-            g = Mth.lerp(fl, g, 0.85F);
+            r = Mth.lerp(fl, r, 0.80F);
+            g = Mth.lerp(fl, g, 0.88F);
             b = Mth.lerp(fl, b, 1.00F);
         }
 
@@ -276,11 +304,10 @@ public final class TornadoAtmosphereEvents {
             return;
         }
 
-        // Gentle atmospheric haze that NEVER pushes fog beyond loaded chunks (respects 4-chunk render distance)
         float far = event.getFarPlaneDistance();
         float minFloor = Math.min(far, 72.0F);
-        float targetFar = Math.min(far, Math.max(minFloor, far * (1.0F - smoothedStormIntensity * 0.14F)));
-        float targetNear = Math.min(event.getNearPlaneDistance(), targetFar * 0.34F);
+        float targetFar = Math.min(far, Math.max(minFloor, far * (1.0F - smoothedStormIntensity * 0.13F)));
+        float targetNear = Math.min(event.getNearPlaneDistance(), targetFar * 0.36F);
 
         event.setNearPlaneDistance(targetNear);
         event.setFarPlaneDistance(targetFar);

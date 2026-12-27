@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "tornadostorm:block/weather_radar" },
+    "facing=east":  { "model": "tornadostorm:block/weather_radar", "y": 90 },
+    "facing=south": { "model": "tornadostorm:block/weather_radar", "y": 180 },
+    "facing=west":  { "model": "tornadostorm:block/weather_radar", "y": 270 }
+  }
+}

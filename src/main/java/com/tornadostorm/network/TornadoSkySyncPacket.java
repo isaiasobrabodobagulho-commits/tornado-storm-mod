@@ -28,7 +28,10 @@ public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
             int ageTicks,
             int maxLifetime,
             int flashTicks,
-            float visualStrength
+            float visualStrength,
+            int tornadoTypeId,
+            float descentProgress,
+            int parentStormId
     ) {}
 
     public static void encode(TornadoSkySyncPacket packet, FriendlyByteBuf buf) {
@@ -45,6 +48,9 @@ public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
             buf.writeVarInt(t.maxLifetime);
             buf.writeByte(t.flashTicks);
             buf.writeFloat(t.visualStrength);
+            buf.writeByte(t.tornadoTypeId);
+            buf.writeFloat(t.descentProgress);
+            buf.writeVarInt(t.parentStormId);
         }
     }
 
@@ -62,7 +68,10 @@ public record TornadoSkySyncPacket(List<TornadoSummary> tornadoes) {
             int maxLife = buf.readVarInt();
             int flash = buf.readByte();
             float strength = buf.readFloat();
-            list.add(new TornadoSummary(id, x, y, z, scale, age, maxLife, flash, strength));
+            int typeId = buf.readByte();
+            float descent = buf.readFloat();
+            int parentStormId = buf.readVarInt();
+            list.add(new TornadoSummary(id, x, y, z, scale, age, maxLife, flash, strength, typeId, descent, parentStormId));
         }
         return new TornadoSkySyncPacket(list);
     }

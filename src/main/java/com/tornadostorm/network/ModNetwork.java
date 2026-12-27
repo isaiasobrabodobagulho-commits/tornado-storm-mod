@@ -13,7 +13,7 @@ import java.util.Optional;
 
 public final class ModNetwork {
 
-    private static final String PROTOCOL_VERSION = "4";
+    private static final String PROTOCOL_VERSION = "5";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(TornadoStormMod.MOD_ID, "main"),
@@ -31,6 +31,14 @@ public final class ModNetwork {
                 TornadoSkySyncPacket::encode,
                 TornadoSkySyncPacket::decode,
                 TornadoSkySyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+        CHANNEL.registerMessage(
+                1,
+                StormSyncPacket.class,
+                StormSyncPacket::encode,
+                StormSyncPacket::decode,
+                StormSyncPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
     }

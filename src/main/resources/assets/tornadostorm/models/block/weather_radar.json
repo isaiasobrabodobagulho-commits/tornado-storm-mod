@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "tornadostorm:block/weather_radar_top",
+    "bottom": "tornadostorm:block/weather_radar_bottom",
+    "side": "tornadostorm:block/weather_radar_side"
+  }
+}

@@ -3,7 +3,10 @@ package com.tornadostorm.entity;
 import com.tornadostorm.TornadoStormMod;
 import com.tornadostorm.config.TornadoPerformance;
 import com.tornadostorm.registry.ModEntities;
+import com.tornadostorm.storm.StormCell;
+import com.tornadostorm.storm.StormManager;
 import com.tornadostorm.tornado.TornadoScale;
+import com.tornadostorm.tornado.TornadoType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -51,17 +54,24 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Main Tornado Entity supporting Enhanced Fujita scales EF0 through EF5.
- * Includes smooth client interpolation (lerpTo), synced dissipation fade-out,
- * throttled debris counting, mobGriefing compliance, and optional 3x3 Forge chunkloading.
+ * Main Tornado Entity v5.0.0 supporting Enhanced Fujita scales EF0 through EF5,
+ * 5 funnel morphologies (Rope, Cone, Stovepipe, Wedge, Multi-Vortex),
+ * realistic 8-second (160 tick) wall-cloud descent before touchdown suction/destruction,
+ * automatic parent Supercell StormCell pairing, and optional 3x3 Forge chunkloading.
  */
 public class TornadoEntity extends Entity {
 
     private static final EntityDataAccessor<Integer> SCALE_LEVEL =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> TORNADO_TYPE =
+            SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> MAX_LIFETIME =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> AGE_TICKS =
+            SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DESCENT_TICKS =
+            SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> PARENT_STORM_ID =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> STATIONARY =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.BOOLEAN);
@@ -72,7 +82,7 @@ public class TornadoEntity extends Entity {
     private static final EntityDataAccessor<Integer> FLASH_TICKS =
             SynchedEntityData.defineId(TornadoEntity.class, EntityDataSerializers.INT);
 
-    private static final int FORMATION_TICKS = 60;   // 3 seconds smooth touchdown
+    public static final int FORMATION_TICKS = 160;   // 8 seconds realistic wall-cloud descent to touchdown
     private static final int DISSIPATION_TICKS = 70; // 3.5 seconds smooth natural fade-out
     private static final int FORCED_DISSIPATE_TICKS = 30;
 
@@ -103,13 +113,63 @@ public class TornadoEntity extends Entity {
     }
 
     public static TornadoEntity spawn(ServerLevel level, TornadoScale scale, Vec3 pos, int durationSeconds, boolean stationary) {
+        TornadoType defaultType = TornadoType.defaultForScale(scale, level.getRandom());
+        return spawn(level, scale, defaultType, pos, durationSeconds, stationary);
+    }
+
+    public static TornadoEntity spawn(
+            ServerLevel level,
+            TornadoScale scale,
+            TornadoType type,
+            Vec3 pos,
+            int durationSeconds,
+            boolean stationary
+    ) {
+        TornadoEntity tornado = createInternal(level, scale, type, pos, durationSeconds, stationary, -1);
+        level.addFreshEntity(tornado);
+
+        // Automatically pair with a live SUPERCELL StormCell above the tornado so Doppler radar & sky clouds unify
+        if (StormManager.supportsStorms(level)) {
+            StormCell pairedStorm = StormManager.get(level).createStormForTornado(level, tornado);
+            tornado.setParentStormId(pairedStorm.getId());
+        }
+        return tornado;
+    }
+
+    /**
+     * Spawns a tornado organically underneath an existing mature Supercell StormCell.
+     */
+    public static TornadoEntity spawnForStorm(
+            ServerLevel level,
+            StormCell storm,
+            TornadoScale scale,
+            TornadoType type,
+            Vec3 pos,
+            int durationSeconds
+    ) {
+        TornadoEntity tornado = createInternal(level, scale, type, pos, durationSeconds, false, storm.getId());
+        tornado.moveAngle = (float) Math.atan2(storm.getMoveDirZ(), storm.getMoveDirX());
+        level.addFreshEntity(tornado);
+        return tornado;
+    }
+
+    private static TornadoEntity createInternal(
+            ServerLevel level,
+            TornadoScale scale,
+            TornadoType type,
+            Vec3 pos,
+            int durationSeconds,
+            boolean stationary,
+            int parentStormId
+    ) {
         TornadoEntity tornado = new TornadoEntity(ModEntities.TORNADO.get(), level);
         double groundY = findSafeGroundY(level, pos.x, pos.y, pos.z);
         tornado.setPos(pos.x, groundY, pos.z);
         tornado.setScale(scale);
-        tornado.setMaxLifetime(Math.max(200, durationSeconds * 20));
+        tornado.setTornadoType(type != null ? type : TornadoType.defaultForScale(scale, level.getRandom()));
+        tornado.setMaxLifetime(Math.max(FORMATION_TICKS + 120, durationSeconds * 20));
         tornado.setStationary(stationary);
-        level.addFreshEntity(tornado);
+        tornado.setParentStormId(parentStormId);
         return tornado;
     }
 
@@ -129,8 +189,11 @@ public class TornadoEntity extends Entity {
     @Override
     protected void defineSynchedData() {
         this.entityData.define(SCALE_LEVEL, TornadoScale.EF2.level);
+        this.entityData.define(TORNADO_TYPE, TornadoType.CONE.id);
         this.entityData.define(MAX_LIFETIME, 2400);
         this.entityData.define(AGE_TICKS, 0);
+        this.entityData.define(DESCENT_TICKS, 0);
+        this.entityData.define(PARENT_STORM_ID, -1);
         this.entityData.define(STATIONARY, false);
         this.entityData.define(DISSIPATING, false);
         this.entityData.define(DISSIPATE_COUNTER, 0);
@@ -145,12 +208,32 @@ public class TornadoEntity extends Entity {
         this.entityData.set(SCALE_LEVEL, scale.level);
     }
 
+    public TornadoType getTornadoType() {
+        return TornadoType.byId(this.entityData.get(TORNADO_TYPE));
+    }
+
+    public void setTornadoType(TornadoType type) {
+        this.entityData.set(TORNADO_TYPE, (type != null ? type : TornadoType.CONE).id);
+    }
+
+    public int getParentStormId() {
+        return this.entityData.get(PARENT_STORM_ID);
+    }
+
+    public void setParentStormId(int stormId) {
+        this.entityData.set(PARENT_STORM_ID, stormId);
+    }
+
+    public float getMoveAngle() {
+        return this.moveAngle;
+    }
+
     public int getMaxLifetime() {
         return this.entityData.get(MAX_LIFETIME);
     }
 
     public void setMaxLifetime(int ticks) {
-        this.entityData.set(MAX_LIFETIME, Math.max(120, ticks));
+        this.entityData.set(MAX_LIFETIME, Math.max(FORMATION_TICKS + 40, ticks));
     }
 
     public int getAgeTicks() {
@@ -191,16 +274,37 @@ public class TornadoEntity extends Entity {
         if (!this.isDissipating()) {
             this.entityData.set(DISSIPATING, true);
             this.entityData.set(DISSIPATE_COUNTER, 0);
+            if (this.level() instanceof ServerLevel sl && StormManager.supportsStorms(sl)) {
+                StormManager.get(sl).notifyTornadoCleared(sl, this);
+            }
         }
     }
 
     /**
-     * Smooth 0..1 intensity multiplier for touchdown formation and fade-out dissipation.
+     * Smooth, responsive 0..1 funnel descent progress over FORMATION_TICKS (160 ticks / 8 seconds):
+     * 0.0 = funnel emerging from wall cloud (already clearly visible by ~0.5-1.0s),
+     * >= 0.78 = ground contact / touchdown, 1.0 = full mature vortex.
+     */
+    public float getDescentProgress(float partialTick) {
+        float rawTicks;
+        if (!this.level().isClientSide) {
+            rawTicks = Math.min(FORMATION_TICKS, this.serverAgeTicks + partialTick);
+        } else {
+            rawTicks = Mth.clamp(getSmoothAge(partialTick), 0.0F, (float) FORMATION_TICKS);
+        }
+        float t = Mth.clamp(rawTicks / (float) FORMATION_TICKS, 0.0F, 1.0F);
+        // Gentle ease-out quadratic blend: immediate emergence from wall cloud, smooth touchdown near t~0.72 (descent~0.78)
+        return Mth.clamp(t * (1.35F - 0.35F * t), 0.0F, 1.0F);
+    }
+
+    /**
+     * Smooth 0..1 intensity multiplier for formation visibility and fade-out dissipation.
      */
     public float getVisualStrength(float partialTick) {
         float age = getSmoothAge(partialTick);
+        // Funnel becomes clearly visible quickly in the wall cloud while descending over 160 ticks
         float formationT = Mth.clamp(age / (float) FORMATION_TICKS, 0.0F, 1.0F);
-        float formation = Mth.lerp(formationT * formationT * (3.0F - 2.0F * formationT), 0.08F, 1.0F);
+        float formation = Mth.lerp(formationT * (2.0F - formationT), 0.14F, 1.0F);
 
         int maxLife = getMaxLifetime();
         float remaining = maxLife - age;
@@ -215,10 +319,10 @@ public class TornadoEntity extends Entity {
     }
 
     /**
-     * Computes funnel radius at normalized height t in [0, 1] using the unified TornadoScale profile.
+     * Computes morphology-aware funnel radius at normalized height t in [0, 1].
      */
     public float getFunnelRadiusAt(float t) {
-        return getScale().getFunnelRadiusAt(t);
+        return getScale().getFunnelRadiusAt(t, getTornadoType());
     }
 
     @Override
@@ -239,9 +343,11 @@ public class TornadoEntity extends Entity {
         }
 
         this.serverAgeTicks++;
-        // Sync AGE_TICKS every 10 ticks (and first tick) instead of spamming every 2 ticks
         if (this.serverAgeTicks == 1 || this.serverAgeTicks % 10 == 0) {
             this.entityData.set(AGE_TICKS, this.serverAgeTicks);
+        }
+        if (this.serverAgeTicks <= FORMATION_TICKS && (this.serverAgeTicks == 1 || this.serverAgeTicks % 4 == 0 || this.serverAgeTicks == FORMATION_TICKS)) {
+            this.entityData.set(DESCENT_TICKS, Math.min(FORMATION_TICKS, this.serverAgeTicks));
         }
 
         int flash = getFlashTicks();
@@ -262,22 +368,29 @@ public class TornadoEntity extends Entity {
         }
 
         float strength = getVisualStrength(0.0F);
+        float descent = getDescentProgress(0.0F);
 
-        if (!isStationary() && strength > 0.25F) {
+        if (!isStationary() && strength > 0.15F) {
             updateMovement();
         }
 
-        if (strength > 0.2F) {
-            pullNearbyEntities(strength);
+        // Only engage strong ground suction & block ripping once funnel nears touchdown (descent >= 0.78)
+        if (descent >= 0.78F && strength > 0.20F) {
+            float touchdownPower = Mth.clamp((descent - 0.78F) / 0.22F, 0.20F, 1.0F);
+            pullNearbyEntities(strength * touchdownPower);
         }
 
-        if (TornadoPerformance.isGriefingEnabled() && strength > 0.45F && !isDissipating()
+        if (descent >= 0.78F
+                && TornadoPerformance.isGriefingEnabled()
+                && strength > 0.45F
+                && !isDissipating()
                 && this.level().getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
                 && ForgeEventFactory.getMobGriefingEvent(this.level(), this)) {
-            ripBlocksAndSpawnDebris(strength);
+            float touchdownPower = Mth.clamp((descent - 0.78F) / 0.22F, 0.25F, 1.0F);
+            ripBlocksAndSpawnDebris(strength * touchdownPower);
         }
 
-        if (!isDissipating() && strength > 0.6F && this.level() instanceof ServerLevel serverLevel) {
+        if (!isDissipating() && strength > 0.55F && this.level() instanceof ServerLevel serverLevel) {
             maybeStrikeLightning(serverLevel);
         }
 
@@ -337,9 +450,10 @@ public class TornadoEntity extends Entity {
 
     private void updateAlertBar(ServerLevel serverLevel, int age) {
         TornadoScale scale = getScale();
+        TornadoType type = getTornadoType();
         this.alertBar.setName(Component.literal("⚠ ALERTA DE TORNADO ")
                 .withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD)
-                .append(Component.literal(scale.code + " — " + scale.label)
+                .append(Component.literal(scale.code + " " + type.label + " — " + scale.label)
                         .withStyle(scale.color, ChatFormatting.BOLD))
                 .append(Component.literal(" (" + scale.windSpeed + ")")
                         .withStyle(ChatFormatting.GRAY)));
@@ -386,6 +500,25 @@ public class TornadoEntity extends Entity {
 
     private void updateMovement() {
         TornadoScale scale = getScale();
+
+        // Follow parent Supercell StormCell if linked so funnel stays centered under its wall cloud & Hook Echo
+        int stormId = getParentStormId();
+        if (stormId >= 0 && this.level() instanceof ServerLevel serverLevel && StormManager.supportsStorms(serverLevel)) {
+            StormCell parent = StormManager.get(serverLevel).getStormById(stormId);
+            if (parent != null) {
+                // Subtle natural wobble underneath the mesocyclone center
+                double wobbleAng = this.serverAgeTicks * 0.035;
+                double targetX = parent.getX() + Math.cos(wobbleAng) * 1.6;
+                double targetZ = parent.getZ() + Math.sin(wobbleAng) * 1.6;
+                double nextX = Mth.lerp(0.18, this.getX(), targetX);
+                double nextZ = Mth.lerp(0.18, this.getZ(), targetZ);
+                double targetY = findSafeGroundY(this.level(), nextX, this.getY(), nextZ);
+                double smoothY = Mth.lerp(0.18, this.getY(), targetY);
+                this.setPos(nextX, smoothY, nextZ);
+                return;
+            }
+        }
+
         if (this.tickCount % 40 == 0) {
             this.angleDrift = (this.random.nextFloat() - 0.5F) * 0.018F;
         }
@@ -404,7 +537,8 @@ public class TornadoEntity extends Entity {
 
     private void pullNearbyEntities(float strength) {
         TornadoScale scale = getScale();
-        double radius = scale.pullRadius * strength;
+        TornadoType type = getTornadoType();
+        double radius = scale.pullRadius * type.pullRadiusMult * strength;
         double maxHeight = scale.height * 0.88;
 
         AABB area = new AABB(
@@ -492,6 +626,7 @@ public class TornadoEntity extends Entity {
 
     private void ripBlocksAndSpawnDebris(float strength) {
         TornadoScale scale = getScale();
+        TornadoType type = getTornadoType();
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
 
         if (quality == TornadoPerformance.Quality.LOW && (this.tickCount % 2 != 0)) {
@@ -499,16 +634,15 @@ public class TornadoEntity extends Entity {
         }
 
         int maxDebris = Math.min(scale.idealDebrisCount, quality.maxDebrisPerTornado);
-        // Refresh debris count every 10 ticks instead of scanning 36 chunks every single tick
         if (this.debrisCountCooldown <= 0) {
-            this.cachedNearbyDebris = countNearbyDebris(scale.topRadius + 14.0);
+            this.cachedNearbyDebris = countNearbyDebris(scale.topRadius * type.topRadiusMult + 14.0);
             this.debrisCountCooldown = 10;
         } else {
             this.debrisCountCooldown--;
         }
 
         int attempts = Math.max(1, scale.blocksPerTick);
-        double ripRadius = Math.max(2.0, scale.baseRadius * 1.45 * strength);
+        double ripRadius = Math.max(2.0, scale.baseRadius * Mth.clamp(type.baseRadiusMult, 0.70F, 1.65F) * 1.45 * strength);
 
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
         int baseBlockY = Mth.floor(this.getY());
@@ -518,7 +652,6 @@ public class TornadoEntity extends Entity {
             int bx = Mth.floor(this.getX() + Math.cos(angle) * dist);
             int bz = Mth.floor(this.getZ() + Math.sin(angle) * dist);
 
-            // Check chunk loaded BEFORE querying heightmap to prevent sync chunk loads at borders
             mutablePos.set(bx, baseBlockY, bz);
             if (!this.level().isLoaded(mutablePos)) {
                 continue;
@@ -564,7 +697,6 @@ public class TornadoEntity extends Entity {
                 || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.REINFORCED_DEEPSLATE)) {
             return false;
         }
-        // Never break BlockEntities (chests, spawners, etc.) so containers never explode into hundreds of laggy items
         if (state.hasBlockEntity()) {
             return false;
         }
@@ -605,7 +737,6 @@ public class TornadoEntity extends Entity {
     }
 
     private void clientTick() {
-        // Smooth client position interpolation between server packets
         if (this.lerpSteps > 0) {
             double nx = this.getX() + (this.lerpX - this.getX()) / this.lerpSteps;
             double ny = this.getY() + (this.lerpY - this.getY()) / this.lerpSteps;
@@ -628,38 +759,43 @@ public class TornadoEntity extends Entity {
         float strength = getVisualStrength(0.0F);
         if (strength <= 0.08F) return;
 
+        float descent = getDescentProgress(0.0F);
         TornadoScale scale = getScale();
+        TornadoType type = getTornadoType();
         TornadoPerformance.Quality quality = TornadoPerformance.getQuality();
 
-        // Swirling ground terrain dust particles rising tightly around the funnel foot
-        // (Zero floating campfire/large smoke blobs!)
-        BlockPos groundPos = BlockPos.containing(this.getX(), this.getY() - 0.5, this.getZ());
-        BlockState groundState = this.level().getBlockState(groundPos);
-        if (groundState.isAir()
-                || !groundState.getFluidState().isEmpty()
-                || groundState.getRenderShape() != RenderShape.MODEL) {
-            groundState = Blocks.DIRT.defaultBlockState();
+        // Only kick up swirling ground terrain dust once funnel approaches touchdown (descent >= 0.70)
+        if (descent >= 0.70F) {
+            float dustScale = Mth.clamp((descent - 0.70F) / 0.30F, 0.0F, 1.0F);
+            BlockPos groundPos = BlockPos.containing(this.getX(), this.getY() - 0.5, this.getZ());
+            BlockState groundState = this.level().getBlockState(groundPos);
+            if (groundState.isAir()
+                    || !groundState.getFluidState().isEmpty()
+                    || groundState.getRenderShape() != RenderShape.MODEL) {
+                groundState = Blocks.DIRT.defaultBlockState();
+            }
+
+            int dustCount = Math.max(1, Math.round((quality.particleMultiplier + (scale.level >= 3 ? 2 : 0)) * dustScale));
+            double baseR = scale.baseRadius * Mth.clamp(type.baseRadiusMult, 0.65F, 1.75F);
+            for (int i = 0; i < dustCount; i++) {
+                double angle = this.random.nextDouble() * Mth.TWO_PI;
+                double r = baseR * (0.55 + this.random.nextDouble() * 1.15) * strength;
+                double px = this.getX() + Math.cos(angle) * r;
+                double py = this.getY() + 0.25 + this.random.nextDouble() * (2.6 + scale.level * 0.9);
+                double pz = this.getZ() + Math.sin(angle) * r;
+
+                double swirlSpeed = 0.24 + scale.level * 0.08;
+                double vx = -Math.sin(angle) * swirlSpeed;
+                double vz = Math.cos(angle) * swirlSpeed;
+                double vy = 0.16 + this.random.nextDouble() * 0.20;
+
+                this.level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy, vz);
+            }
         }
 
-        int dustCount = quality.particleMultiplier + (scale.level >= 3 ? 2 : 0);
-        for (int i = 0; i < dustCount; i++) {
-            double angle = this.random.nextDouble() * Mth.TWO_PI;
-            double r = scale.baseRadius * (0.55 + this.random.nextDouble() * 1.15) * strength;
-            double px = this.getX() + Math.cos(angle) * r;
-            double py = this.getY() + 0.25 + this.random.nextDouble() * (2.6 + scale.level * 0.9);
-            double pz = this.getZ() + Math.sin(angle) * r;
-
-            double swirlSpeed = 0.24 + scale.level * 0.08;
-            double vx = -Math.sin(angle) * swirlSpeed;
-            double vz = Math.cos(angle) * swirlSpeed;
-            double vy = 0.16 + this.random.nextDouble() * 0.20;
-
-            this.level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, groundState), px, py, pz, vx, vy, vz);
-        }
-
-        // Deep low-frequency storm rumble at vortex base (wind howl is handled cleanly by TornadoAtmosphereEvents)
+        // Deep low-frequency storm rumble at vortex base
         if (scale.level >= 2 && this.tickCount % 32 == 0) {
-            float vol = (0.45F + scale.level * 0.16F) * strength;
+            float vol = (0.45F + scale.level * 0.16F) * strength * (0.35F + 0.65F * descent);
             this.level().playLocalSound(
                     this.getX(), this.getY() + 8.0, this.getZ(),
                     SoundEvents.ENDER_DRAGON_FLAP, SoundSource.WEATHER,
@@ -673,12 +809,25 @@ public class TornadoEntity extends Entity {
         if (tag.contains("Scale")) {
             setScale(TornadoScale.byLevel(tag.getInt("Scale")));
         }
+        if (tag.contains("TornadoType")) {
+            setTornadoType(TornadoType.byId(tag.getInt("TornadoType")));
+        } else {
+            setTornadoType(TornadoType.defaultForScale(getScale(), this.random));
+        }
         if (tag.contains("MaxLifetime")) {
             setMaxLifetime(tag.getInt("MaxLifetime"));
         }
         if (tag.contains("AgeTicks")) {
             this.serverAgeTicks = tag.getInt("AgeTicks");
             this.entityData.set(AGE_TICKS, this.serverAgeTicks);
+        }
+        if (tag.contains("DescentTicks")) {
+            this.entityData.set(DESCENT_TICKS, Mth.clamp(tag.getInt("DescentTicks"), 0, FORMATION_TICKS));
+        } else {
+            this.entityData.set(DESCENT_TICKS, Math.min(FORMATION_TICKS, this.serverAgeTicks));
+        }
+        if (tag.contains("ParentStormId")) {
+            setParentStormId(tag.getInt("ParentStormId"));
         }
         setStationary(tag.getBoolean("Stationary"));
         this.moveAngle = tag.getFloat("MoveAngle");
@@ -694,8 +843,11 @@ public class TornadoEntity extends Entity {
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putInt("Scale", getScale().level);
+        tag.putInt("TornadoType", getTornadoType().id);
         tag.putInt("MaxLifetime", getMaxLifetime());
         tag.putInt("AgeTicks", this.serverAgeTicks);
+        tag.putInt("DescentTicks", Math.min(FORMATION_TICKS, this.serverAgeTicks));
+        tag.putInt("ParentStormId", getParentStormId());
         tag.putBoolean("Stationary", isStationary());
         tag.putFloat("MoveAngle", this.moveAngle);
         tag.putFloat("AngleDrift", this.angleDrift);
@@ -711,7 +863,8 @@ public class TornadoEntity extends Entity {
     @Override
     public AABB getBoundingBoxForCulling() {
         TornadoScale s = getScale();
-        double r = Math.max(s.wallCloudRadius, s.topRadius) + 16.0;
+        TornadoType t = getTornadoType();
+        double r = Math.max(s.wallCloudRadius, s.topRadius * t.topRadiusMult) + 16.0;
         return new AABB(
                 this.getX() - r, this.getY() - 8.0, this.getZ() - r,
                 this.getX() + r, this.getY() + s.height + 32.0, this.getZ() + r

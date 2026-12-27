@@ -6,4 +6,4 @@ run/
 .vscode/
 .DS_Store
 out/
-qa_media/
+qa_media*

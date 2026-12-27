@@ -49,7 +49,7 @@ public enum TornadoScale {
             6.00f, 6, 40, 0.014f, 0.76f
     ),
     EF5(
-            5, "EF5", "Catastrófico", "> 322 km/h", ChatFormatting.DARK_PURPLE,
+            5, "EF5", "Catastrófico", "> 322 km/h", ChatFormatting.LIGHT_PURPLE,
             6.80f, 24.5f, 86.0f, 60.0f, 0.68f,
             0.33f, 0.36f, 0.42f, 0.97f,
             0.34f, 0.31f, 0.28f, 0.88f,
@@ -154,6 +154,49 @@ public enum TornadoScale {
         float footBonus = this.baseRadius * 0.16F * footT * footT;
 
         return baseToTop + collarBonus + footBonus;
+    }
+
+    /**
+     * Morphology-aware funnel radius profile shared between physics and renderer.
+     */
+    public float getFunnelRadiusAt(float t, TornadoType type) {
+        if (type == null || type == TornadoType.CONE) {
+            return getFunnelRadiusAt(t);
+        }
+        float clamped = Mth.clamp(t, 0.0F, 1.0F);
+        float baseR = this.baseRadius * type.baseRadiusMult;
+        float topR = this.topRadius * type.topRadiusMult;
+
+        return switch (type) {
+            case ROPE -> {
+                float core = Mth.lerp((float) Math.pow(clamped, 2.2), baseR, topR);
+                float collarT = Mth.clamp((clamped - 0.72F) / 0.28F, 0.0F, 1.0F);
+                float collar = topR * 0.55F * collarT * collarT;
+                yield core + collar;
+            }
+            case STOVEPIPE -> {
+                // Thick, nearly cylindrical column widening smoothly near the wall cloud
+                float core = Mth.lerp((float) Math.pow(clamped, 1.05), baseR, Math.max(baseR * 1.18F, topR));
+                float collarT = Mth.clamp((clamped - 0.68F) / 0.32F, 0.0F, 1.0F);
+                float collar = topR * 0.38F * collarT * collarT;
+                yield core + collar;
+            }
+            case WEDGE -> {
+                // Massive wall-like funnel nearly as wide at the ground as at cloud base
+                float core = Mth.lerp((float) Math.pow(clamped, 0.85), baseR, Math.max(baseR * 1.15F, topR));
+                float collarT = Mth.clamp((clamped - 0.60F) / 0.40F, 0.0F, 1.0F);
+                float smoothFlare = collarT * collarT * (3.0F - 2.0F * collarT);
+                float footT = Mth.clamp((0.18F - clamped) / 0.18F, 0.0F, 1.0F);
+                yield core + topR * 0.32F * smoothFlare + baseR * 0.12F * footT * footT;
+            }
+            case MULTI_VORTEX -> {
+                float core = Mth.lerp((float) Math.pow(clamped, 1.15), baseR, Math.max(baseR * 1.22F, topR));
+                float collarT = Mth.clamp((clamped - 0.62F) / 0.38F, 0.0F, 1.0F);
+                float smoothFlare = collarT * collarT * (3.0F - 2.0F * collarT);
+                yield core + topR * 0.40F * smoothFlare;
+            }
+            default -> getFunnelRadiusAt(clamped);
+        };
     }
 
     public static TornadoScale byLevel(int level) {
